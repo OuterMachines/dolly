@@ -2,6 +2,9 @@
 
 https://github.com/user-attachments/assets/a840cd2d-bcdf-4d62-9fa6-da1e26619427
 
+Just point your agent at this repo to produce a film-like rendering of your app, Electron / web-based only. If you don't have an electron / web app (or don't have a good way to script data) just ask your agent to clone it in html and shoot it using Dolly. 
+
+
 Dolly films apps the way a film is made. The real app is shot with scripted
 content, as still keys at high resolution and as clips from its screencast.
 Each frame is projected onto a window floating in a three.js stage, and a film
