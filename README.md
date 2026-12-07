@@ -4,9 +4,9 @@ Cinematic films of your apps, shot from the real app with a film camera.
 
 https://github.com/user-attachments/assets/a840cd2d-bcdf-4d62-9fa6-da1e26619427
 
-Dolly shoots your real app, through Chromium for Electron and web apps and through ScreenCaptureKit and Accessibility for native Mac apps, as still keys at high resolution and as clips of its screen, then projects each frame onto a window floating in a three.js stage and films it with a virtual camera: depth of field, bloom, a highlight shoulder, vignette and grain, against a virtual clock. Every value in a film is a function of time (`shotAt(t)`), so there are no keyframes. Tune the shot, the look and the window's shader in a Blender-style studio, then render H.264, ProRes, or seamless AV1 loops for a web page.
+Dolly shoots your real app, through Chromium for Electron and web apps and through ScreenCaptureKit and Accessibility for native Mac apps, as still keys at high resolution and as clips of its screen. Any other app can be filmed from a screen recording, made while you use it or brought in as a video. Dolly then projects each frame onto a window floating in a three.js stage and films it with a virtual camera: depth of field, bloom, a highlight shoulder, vignette and grain, against a virtual clock. Every value in a film is a function of time (`shotAt(t)`), so there are no keyframes. Tune the shot, the look and the window's shader in a Blender-style studio, then render H.264, ProRes, or seamless AV1 loops for a web page.
 
-**With an agent:** point your agent at this repo and ask for a film of your app (Electron, web or native Mac apps). If your app runs only on Windows or Linux, or you have no good way to script its data, ask your agent to clone it in HTML and shoot that with Dolly.
+**With an agent:** point your agent at this repo and ask for a film of your app (Electron, web or native Mac apps, or any app from a screen recording). If your app runs only on Windows or Linux, or you have no good way to script its data, give your agent a screen recording of it, or ask it to clone the app in HTML and shoot that with Dolly.
 
 ## Contents
 
