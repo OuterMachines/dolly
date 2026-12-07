@@ -1,5 +1,5 @@
 import "@fontsource-variable/geist/index.css"
-import "@fontsource-variable/geist-mono/index.css"
+import "@/fonts/openmono.css"
 import "@/studio/studio.css"
 import { createRoot } from "react-dom/client"
 import { Studio } from "@/studio/Studio"

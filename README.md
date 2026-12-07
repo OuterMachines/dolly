@@ -205,3 +205,10 @@ Rendering and the web camera use Playwright's Chrome for Testing
    fades and lays the titles over.
 4. A film with a score has it synthesised in an `OfflineAudioContext` from the
    same timeline and normalised to −16 LUFS.
+
+## Fonts
+
+The studio's text is Geist. The film's titles and the studio's figures are
+OpenMono 1.001 by Anomaly, a build of Iosevka: its Regular, Medium and
+SemiBold WOFF2 files are in `src/fonts/openmono/` with their licence, the SIL
+Open Font License 1.1 (`src/fonts/openmono/OFL.txt`).

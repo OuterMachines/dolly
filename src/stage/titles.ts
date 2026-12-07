@@ -1,8 +1,7 @@
 import { CanvasTexture, LinearFilter, SRGBColorSpace } from "three"
 import type { Title } from "@/film/shot"
 
-const TITLE_FONT =
-  "'Geist Mono Variable', 'Geist Mono', ui-monospace, monospace"
+const TITLE_FONT = "'OpenMono', ui-monospace, monospace"
 
 export const loadTitleFonts = () =>
   Promise.all([

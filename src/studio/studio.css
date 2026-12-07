@@ -20,7 +20,7 @@
   --accent-surface: rgb(120 200 245 / 9%);
   --accent-border: rgb(120 200 245 / 28%);
   --warm: #e9d9b0;
-  --mono: "Geist Mono Variable", "Geist Mono", ui-monospace, monospace;
+  --mono: "OpenMono", ui-monospace, monospace;
   --sans: "Geist Variable", "Geist", ui-sans-serif, system-ui, sans-serif;
   color-scheme: dark;
 }
