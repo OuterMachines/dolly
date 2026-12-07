@@ -16,6 +16,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { chromium } from "playwright"
 import { createServer, type Plugin } from "vite"
 import { filmEntry } from "@/film/films"
+import { outerCheckout } from "@stage/outer"
 
 interface RenderOptions {
   readonly film: string
@@ -305,10 +306,16 @@ const program = Effect.gen(function* () {
   yield* fs.makeDirectory(renders, { recursive: true })
   const stamp = new Date().toISOString().replace(/[:.]/gu, "-").slice(0, 19)
   const landing = entry.landing
-  const shots = path.resolve(filmRoot, "..", "docs", "public", "shots")
   const base =
     options.landing && landing !== undefined
-      ? path.join(shots, landing.file)
+      ? path.join(
+          yield* outerCheckout,
+          "products",
+          "docs",
+          "public",
+          "shots",
+          landing.file,
+        )
       : path.join(renders, `${entry.id}-${stamp}`)
   const outputs: Outputs =
     landing === undefined

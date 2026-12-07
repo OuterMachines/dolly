@@ -1,7 +1,6 @@
 import { Effect, FileSystem, Path, Redacted, Schema } from "effect"
 import type { Layout } from "@stage/layout"
-import { captureProcessSpawner } from "@outer/process-environment/process"
-import { finishRun } from "@stage/process"
+import { captureProcessSpawner, finishRun } from "@stage/process"
 
 export class DriverFailed extends Schema.TaggedError<DriverFailed>()(
   "DriverFailed",

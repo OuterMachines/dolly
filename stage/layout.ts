@@ -1,5 +1,6 @@
 import { Effect, FileSystem, Path } from "effect"
 import type { StageMode } from "@stage/args"
+import { filmRoot, outerCheckout } from "@stage/outer"
 
 export interface Layout {
   readonly checkout: string
@@ -21,7 +22,7 @@ export const makeLayout = (mode: StageMode) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
     const fs = yield* FileSystem.FileSystem
-    const checkout = path.resolve(import.meta.dir, "..", "..", "..")
+    const checkout = yield* outerCheckout
     const stamp = new Date().toISOString().replaceAll(/[:.]/gu, "-")
     const run = path.join(
       mode === "launch" ? RUNS : LANDING_RUNS,
@@ -37,7 +38,7 @@ export const makeLayout = (mode: StageMode) =>
         "entrypoint.ts",
       ),
       desktop: path.join(checkout, "products", "desktop"),
-      takes: path.join(checkout, "products", "film", "takes", mode),
+      takes: path.join(filmRoot(path), "takes", mode),
       run,
       root: path.join(run, "root"),
       units: path.join(run, "units"),

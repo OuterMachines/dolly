@@ -1,35 +1,38 @@
 {
-  "name": "@outer/film",
-  "version": "0.10.0",
+  "name": "outer-film",
+  "version": "0.1.0",
   "license": "Apache-2.0",
   "private": true,
   "type": "module",
+  "packageManager": "bun@1.4.4",
   "scripts": {
-    "dev": "bun --conditions=development node_modules/vite/bin/vite.js",
-    "render": "bun --conditions=development scripts/render.ts",
-    "stage": "bun --conditions=development stage/stage.ts",
-    "stage:landing": "bun --conditions=development stage/stage.ts --landing",
-    "typecheck": "effect-tsgo tsrs --noEmit"
+    "dev": "bun node_modules/vite/bin/vite.js",
+    "render": "bun scripts/render.ts",
+    "stage": "bun stage/stage.ts",
+    "stage:landing": "bun stage/stage.ts --landing",
+    "typecheck": "effect-tsgo tsrs --noEmit",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check"
   },
   "dependencies": {
-    "@fontsource-variable/geist": "catalog:",
-    "@fontsource-variable/geist-mono": "catalog:",
-    "@outer/process-environment": "workspace:*",
-    "effect": "catalog:",
-    "react": "catalog:",
-    "react-dom": "catalog:",
+    "@fontsource-variable/geist": "5.2.8",
+    "@fontsource-variable/geist-mono": "5.2.7",
+    "effect": "4.1.3",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
     "three": "0.181.2"
   },
   "devDependencies": {
-    "@effect/platform-bun": "catalog:",
-    "@effect/tsgo": "catalog:",
-    "@types/bun": "catalog:",
-    "@types/react": "catalog:",
-    "@types/react-dom": "catalog:",
+    "@effect/platform-bun": "4.1.3",
+    "@effect/tsgo": "0.73.2",
+    "@types/bun": "1.4.4",
+    "@types/react": "^19.2.10",
+    "@types/react-dom": "^19.2.3",
     "@types/three": "0.181.0",
     "@vitejs/plugin-react": "^5.1.3",
-    "playwright": "catalog:",
-    "typescript": "catalog:",
+    "oxfmt": "0.44.0",
+    "playwright": "1.64.1",
+    "typescript": "5.8.2",
     "vite": "^7.3.1"
   }
 }

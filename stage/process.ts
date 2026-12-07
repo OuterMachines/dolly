@@ -1,12 +1,49 @@
-import {
-  makeHostProcessEnvironment,
-  type HostProcessPurpose,
-} from "@outer/process-environment/host"
-import {
-  makeProjectedCommand,
-  spawnProjectedCommand,
-} from "@outer/process-environment/process"
 import { Effect, Fiber, Schema, Stream } from "effect"
+import { ChildProcess, ChildProcessSpawner } from "effect/process"
+
+export type HostProcessPurpose = "desktop_development" | "outer_cli_acceptance"
+
+const platformNames = [
+  "PATH",
+  "HOME",
+  "TMPDIR",
+  "TMP",
+  "TEMP",
+  "LANG",
+  "LC_ALL",
+  "USER",
+  "LOGNAME",
+  "SHELL",
+  "TZ",
+] as const
+
+const inheritedNames: Readonly<
+  Record<HostProcessPurpose, ReadonlyArray<string>>
+> = {
+  desktop_development: [
+    ...platformNames,
+    "BUN_JSC_forceMiniVMMode",
+    "ELECTRON_RENDERER_URL",
+    "ELECTRON_EXEC_PATH",
+    "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME",
+    "XDG_STATE_HOME",
+    "XDG_CACHE_HOME",
+    "XDG_RUNTIME_DIR",
+    "XDG_SESSION_TYPE",
+    "XDG_CURRENT_DESKTOP",
+    "DISPLAY",
+    "WAYLAND_DISPLAY",
+    "DESKTOP_SESSION",
+    "XAUTHORITY",
+    "DBUS_SESSION_BUS_ADDRESS",
+    "NODE_ENV",
+    "CI",
+    "DEVELOPER_DIR",
+    "SDKROOT",
+  ],
+  outer_cli_acceptance: platformNames,
+}
 
 export interface Run {
   readonly executable: string
@@ -21,25 +58,40 @@ export class RunFailed extends Schema.TaggedError<RunFailed>()("RunFailed", {
   message: Schema.String,
 }) {}
 
-const projected = (run: Run) =>
-  makeHostProcessEnvironment({
-    purpose: run.purpose,
-    managedPlatform: process.env,
-    launchDeclaration: run.launch,
-  }).pipe(
-    Effect.map((environmentProjection) =>
-      makeProjectedCommand(run.executable, run.args, {
-        environmentProjection,
+const environmentOf = (run: Run) => {
+  const environment: Record<string, string> = {}
+  for (const name of inheritedNames[run.purpose]) {
+    const value = process.env[name]
+    if (value !== undefined) environment[name] = value
+  }
+  for (const [name, value] of Object.entries(run.launch))
+    if (value !== undefined) environment[name] = value
+  return environment
+}
+
+export const captureProcessSpawner = Effect.gen(function* () {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  return <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.provideService(
+      effect,
+      ChildProcessSpawner.ChildProcessSpawner,
+      spawner,
+    )
+})
+
+export const spawnRun = (run: Run) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    return yield* spawner.spawn(
+      ChildProcess.make(run.executable, run.args, {
         cwd: run.cwd,
+        env: environmentOf(run),
+        extendEnv: false,
         stdin: "ignore",
         killSignal: "SIGKILL",
       }),
-    ),
-  )
-
-export const spawnRun = (run: Run) =>
-  projected(run).pipe(
-    Effect.flatMap(spawnProjectedCommand),
+    )
+  }).pipe(
     Effect.mapError(
       (cause) =>
         new RunFailed({ executable: run.executable, message: cause.message }),
