@@ -1,6 +1,3 @@
-
-
-
 # Dolly
 
 https://github.com/user-attachments/assets/a840cd2d-bcdf-4d62-9fa6-da1e26619427
@@ -27,15 +24,13 @@ Dolly is an app, and what it films lives in it as projects: each folder in
 `projects/` is one app's production, with how to shoot it and the films made
 from it. A project says where its app is: a built Electron app, an Electron app
 run from its source, a web address, or a Chromium app already running with its
-debugger open. Three come with it:
+debugger open. Two examples come with it:
 
 - `notes`, a small web page with a field and a list, served by Bun: an example
   of stills, a clip and a film written by hand.
 - `dolly`, Dolly's own studio served by Vite, showing the Notes film: the clip
   and the film at the top of this page. Shoot `notes` first, since the studio
   shows its takes; the take puts the Notes film's material back as it found it.
-- `outer`, Outer's launch film and the loops on its landing page, shot from the
-  Outer desktop app.
 
 ## Start a project
 
@@ -131,7 +126,7 @@ does works between shots.
   `loopFrom`/`loopTo`.
 
 A take can also return an Effect program written with the kit in `camera/`
-itself, as Outer's do.
+itself.
 
 `films.ts` default-exports `defineFilms({ app, films })`. A film names its take
 and makes a `Film` from it: `shotAt(t)` returns the camera, which keys or clip
@@ -186,28 +181,6 @@ Run `bun install` once, then from this folder:
 
 Rendering and the web camera use Playwright's Chrome for Testing
 (`bunx playwright install chromium`), or the browser `DOLLY_CHROMIUM` names.
-
-## The Outer project
-
-`projects/outer` films Outer with staged Spaces, Tasks and conversations rather
-than anyone's own. Staging them takes what only Outer's source has, its
-environment driver, its scripted model server and its harness scenarios, so
-this project builds and runs Outer's desktop app from a checkout: the one
-`OUTER_CHECKOUT` names, or `../aster` beside this repository. It stops with that
-path when it holds no Outer repository. That is this project's choice: Dolly
-itself reads no app's source.
-
-- `launch`, 30 s at 3840 × 2160 and 24 fps with a score: a message is typed and
-  sent, the window cuts to the Activity panel while the conversation switches
-  through the Spaces, each in its own accent, with Tasks running by, and closes
-  on the done message and the titles. Its take is `bun run shoot outer launch`.
-- `landing-<id>`, one seamless loop per shot on the landing page (`hero`,
-  `activity`, `tasks`, `spaces`, `places`, `vc`, `plugins`, `agents`). Their
-  clips are `bun run shoot outer landing`, with `--only <id>,<id>` for some of
-  them, and `--publish` writes each into the checkout's
-  `products/docs/public/shots/`, where the landing page reads it.
-
-Each Outer take starts its own driver environment and scripted model server.
 
 ## How a frame is made
 
