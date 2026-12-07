@@ -101,7 +101,7 @@ const sink = (
   files: (name: string) => string | undefined,
   write: (path: string, bytes: Uint8Array) => Promise<void>,
 ): Plugin => ({
-  name: "stagehand-render-sink",
+  name: "dolly-render-sink",
   configureServer(server) {
     server.middlewares.use("/__film/frame", (request, response) => {
       void bodyOf(request)
@@ -251,7 +251,7 @@ const loopArguments = (
 const chromiumExecutable = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const configured = process.env["STAGEHAND_CHROMIUM"]
+  const configured = process.env["DOLLY_CHROMIUM"]
   if (configured !== undefined && configured !== "") {
     return configured
   }
@@ -285,7 +285,7 @@ const chromiumExecutable = Effect.gen(function* () {
   }
   return yield* new RenderFailed({
     step: "chromium",
-    reason: `No Chrome for Testing under ${cache}; set STAGEHAND_CHROMIUM`,
+    reason: `No Chrome for Testing under ${cache}; set DOLLY_CHROMIUM`,
   })
 })
 

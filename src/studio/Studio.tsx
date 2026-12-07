@@ -79,7 +79,7 @@ const Shell = () => {
   return (
     <div className="studio">
       <header className="studio-header">
-        <span className="studio-brand">Stagehand</span>
+        <span className="studio-brand">Dolly</span>
         <span>
           {String(page + 1).padStart(2, "0")} /{" "}
           {String(PAGES.length).padStart(2, "0")} · {current?.title}

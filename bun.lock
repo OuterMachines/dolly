@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "stagehand",
+      "name": "dolly",
       "dependencies": {
         "@fontsource-variable/geist": "5.2.8",
         "@fontsource-variable/geist-mono": "5.2.7",
