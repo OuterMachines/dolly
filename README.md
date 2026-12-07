@@ -1,9 +1,9 @@
-# Outer film
+# Stagehand
 
-The launch film and the landing page's loops, made the way a film is made: the
-real Outer desktop app is shot with scripted content, as still keys at 4× and
-as clips from its screencast, each frame is projected onto a window floating
-in a three.js stage, and a film camera with depth of field, bloom, a shoulder,
+Stagehand makes Outer's launch film and the landing page's loops the way a
+film is made: the real Outer desktop app is shot with scripted content, as
+still keys at 4× and as clips from its screencast, each frame is projected
+onto a window floating in a three.js stage, and a film camera with depth of field, bloom, a shoulder,
 vignette and grain films it against a virtual clock. Every value in a film is
 a function of time (`shotAt(t)`); there are no keyframes.
 

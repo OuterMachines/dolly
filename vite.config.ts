@@ -24,7 +24,7 @@ const saveLook = (film: string, body: string) =>
   }).pipe(Effect.provide(BunServices.layer))
 
 const filmStudio = (): Plugin => ({
-  name: "outer-film-studio",
+  name: "stagehand-studio",
   configureServer(server) {
     server.middlewares.use("/__film/look", (request, response) => {
       const chunks: Array<Buffer> = []
