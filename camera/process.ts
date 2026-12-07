@@ -1,7 +1,7 @@
 import { Effect, Fiber, Schema, Stream } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 
-export const PLATFORM_NAMES: ReadonlyArray<string> = [
+const INHERITED: ReadonlyArray<string> = [
   "PATH",
   "HOME",
   "TMPDIR",
@@ -13,10 +13,6 @@ export const PLATFORM_NAMES: ReadonlyArray<string> = [
   "LOGNAME",
   "SHELL",
   "TZ",
-]
-
-export const DESKTOP_NAMES: ReadonlyArray<string> = [
-  ...PLATFORM_NAMES,
   "BUN_JSC_forceMiniVMMode",
   "ELECTRON_RENDERER_URL",
   "ELECTRON_EXEC_PATH",
@@ -43,7 +39,6 @@ export interface Run {
   readonly args: ReadonlyArray<string>
   readonly cwd: string
   readonly env?: Readonly<Record<string, string | undefined>>
-  readonly inherit?: ReadonlyArray<string>
 }
 
 export class RunFailed extends Schema.TaggedError<RunFailed>()("RunFailed", {
@@ -53,7 +48,7 @@ export class RunFailed extends Schema.TaggedError<RunFailed>()("RunFailed", {
 
 const environmentOf = (run: Run) => {
   const environment: Record<string, string> = {}
-  for (const name of run.inherit ?? DESKTOP_NAMES) {
+  for (const name of INHERITED) {
     const value = process.env[name]
     if (value !== undefined) environment[name] = value
   }
@@ -61,16 +56,6 @@ const environmentOf = (run: Run) => {
     if (value !== undefined) environment[name] = value
   return environment
 }
-
-export const captureProcessSpawner = Effect.gen(function* () {
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-  return <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    Effect.provideService(
-      effect,
-      ChildProcessSpawner.ChildProcessSpawner,
-      spawner,
-    )
-})
 
 export const spawnRun = (run: Run) =>
   Effect.gen(function* () {
