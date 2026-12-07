@@ -3,6 +3,7 @@ import type { ChildProcessSpawner } from "effect/process"
 import type { Camera } from "@camera/camera"
 
 export type { Camera, ClipTake } from "@camera/camera"
+export type { MacApp, MacClipTake, MacElement } from "@camera/mac"
 
 export interface ShootContext {
   readonly project: string

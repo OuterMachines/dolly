@@ -9,7 +9,7 @@ class NewFailed extends Schema.TaggedError<NewFailed>()("NewFailed", {
 }) {}
 
 const USAGE =
-  "Make a project with bun run new <name> <app>, where <app> is a built Electron app (a .app) or the folder of an Electron app's package.json."
+  "Make a project with bun run new <name> <app>, where <app> is a built app (a .app, Electron or native Mac) or the folder of an Electron app's package.json."
 
 const PackageJson = Schema.Struct({
   name: Schema.optional(Schema.String),
@@ -20,6 +20,7 @@ const PackageJson = Schema.Struct({
 })
 
 interface Found {
+  readonly mac: boolean
   readonly name: string
   readonly executable: string
   readonly args: ReadonlyArray<string>
@@ -49,14 +50,6 @@ const fromBundle = (bundle: string) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
     const contents = path.join(bundle, "Contents")
-    if (
-      !(yield* exists(
-        path.join(contents, "Frameworks", "Electron Framework.framework"),
-      ))
-    )
-      return yield* new NewFailed({
-        message: `${bundle} is not an Electron app: it holds no Electron Framework. Dolly films Electron apps.`,
-      })
     const info = path.join(contents, "Info.plist")
     const executable = yield* plistValue(info, "CFBundleExecutable")
     if (executable === "")
@@ -67,9 +60,13 @@ const fromBundle = (bundle: string) =>
       (yield* plistValue(info, "CFBundleDisplayName")) ||
       (yield* plistValue(info, "CFBundleName")) ||
       path.basename(bundle, ".app")
+    const electron = yield* exists(
+      path.join(contents, "Frameworks", "Electron Framework.framework"),
+    )
     const found: Found = {
+      mac: !electron,
       name,
-      executable: path.join(contents, "MacOS", executable),
+      executable: electron ? path.join(contents, "MacOS", executable) : bundle,
       args: [],
       cwd: undefined,
       warnings: [],
@@ -126,6 +123,7 @@ const fromSource = (folder: string) =>
       )
     const main = path.join(folder, app.main ?? "index.js")
     const found: Found = {
+      mac: false,
       name: app.productName ?? app.name ?? path.basename(folder),
       executable: path.join(electron, "dist", binary.trim()),
       args: ["."],
@@ -141,7 +139,7 @@ const fromSource = (folder: string) =>
 
 const shootSource = (found: Found) => {
   const lines = [
-    `  executable: ${JSON.stringify(found.executable)},`,
+    `  ${found.mac ? "app" : "executable"}: ${JSON.stringify(found.executable)},`,
     ...(found.args.length > 0
       ? [`  args: ${JSON.stringify(found.args)},`]
       : []),
@@ -159,18 +157,22 @@ ${lines.join("\n")}
 export default defineShoot({
   takes: {
     tour: async (camera) => {
-      const app = await camera.openElectron(APP)
+      const app = await camera.${found.mac ? "openMac" : "openElectron"}(APP)
       await camera.clip(app, {
         notes: ${JSON.stringify(`${found.name} as it opens, with the cursor passing over it.`)},
         act: async (take) => {
+          const at = (fx: number, fy: number) => ({
+            x: Math.round(app.window.width * fx),
+            y: Math.round(app.window.height * fy),
+          })
           await take.wait(1000)
-          await take.moveToPoint({ x: 400, y: 260 })
+          await take.moveToPoint(at(0.31, 0.33))
           await take.wait(500)
-          await take.moveToPoint({ x: 900, y: 340 })
+          await take.moveToPoint(at(0.7, 0.43))
           await take.wait(500)
-          await take.moveToPoint({ x: 620, y: 560 })
+          await take.moveToPoint(at(0.48, 0.7))
           await take.wait(500)
-          await take.moveToPoint({ x: 640, y: 400 })
+          await take.moveToPoint(at(0.5, 0.5))
           await take.wait(1000)
         },
       })
@@ -245,7 +247,7 @@ const program = Effect.gen(function* () {
           (yield* exists(path.join(app, "package.json")))
         ? yield* fromSource(app)
         : yield* new NewFailed({
-            message: `${app} is not an Electron app. ${USAGE}`,
+            message: `${app} is neither an app nor an Electron app's folder. ${USAGE}`,
           })
   const shoot = path.join(folder, "shoot.ts")
   const films = path.join(folder, "films.ts")

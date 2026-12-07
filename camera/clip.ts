@@ -1,7 +1,13 @@
 import { Console, Effect, Fiber, FileSystem, Path, Queue, Result } from "effect"
 import * as Base64 from "effect/encoding/Base64"
 import type { Locator } from "playwright"
-import { AppFailed, attempt, type App, type Point } from "@camera/app"
+import {
+  AppFailed,
+  attempt,
+  type App,
+  type AppWindow,
+  type Point,
+} from "@camera/app"
 import {
   aimAt,
   clickHere,
@@ -14,7 +20,7 @@ import {
 import { rectOf, type Rect } from "@camera/still"
 
 const CLIP_SCALE = 2
-const CLIP_FPS = 30
+export const CLIP_FPS = 30
 const QUALITY = 92
 
 export interface ClipEvent {
@@ -58,11 +64,6 @@ export interface Take {
   readonly offCamera: <A, E, R>(
     effect: Effect.Effect<A, E, R>,
   ) => Effect.Effect<A, E, R>
-}
-
-interface RawFrame {
-  readonly at: number
-  readonly file: string
 }
 
 export interface ClipResult {
@@ -110,10 +111,213 @@ const prepareFrame = (app: App) =>
     }, CAPTURE_STYLE)
   })
 
-const frameName = (index: number) => `${String(index).padStart(6, "0")}.jpg`
+export const frameName = (index: number) =>
+  `${String(index).padStart(6, "0")}.jpg`
 
 const failed = (step: string) => (cause: { readonly message: string }) =>
   new AppFailed({ step, message: cause.message })
+
+export interface Cut {
+  readonly start: number
+  end: number
+}
+
+export interface Timeline {
+  readonly startedAt: number
+  readonly cuts: Array<Cut>
+  readonly events: Array<ClipEvent>
+  readonly loop: { from: number; to: number }
+  readonly now: () => number
+  readonly mark: (name: string, rect: Rect) => Effect.Effect<void>
+  readonly loopFrom: (seconds: number) => Effect.Effect<void>
+  readonly loopTo: (seconds: number) => Effect.Effect<void>
+  readonly offCamera: <A, E, R>(
+    effect: Effect.Effect<A, E, R>,
+  ) => Effect.Effect<A, E, R>
+}
+
+const cutTime = (cuts: ReadonlyArray<Cut>, wall: number) =>
+  cuts.reduce(
+    (total, cut) =>
+      cut.start >= wall
+        ? total
+        : total +
+          Math.min(wall, Number.isNaN(cut.end) ? wall : cut.end) -
+          cut.start,
+    0,
+  )
+
+export const makeTimeline = (startedAt: number): Timeline => {
+  const cuts: Array<Cut> = []
+  const events: Array<ClipEvent> = []
+  const loop = { from: 0, to: Number.NaN }
+  const now = () => {
+    const wall = Date.now() / 1000
+    return Math.round((wall - startedAt - cutTime(cuts, wall)) * 1000) / 1000
+  }
+  return {
+    startedAt,
+    cuts,
+    events,
+    loop,
+    now,
+    mark: (name, rect) =>
+      Effect.sync(() => {
+        events.push({ at: now(), name, rect })
+      }),
+    loopFrom: (seconds) =>
+      Effect.sync(() => {
+        loop.from = seconds
+      }),
+    loopTo: (seconds) =>
+      Effect.sync(() => {
+        loop.to = seconds
+      }),
+    offCamera: (effect) =>
+      Effect.suspend(() => {
+        const cut = { start: Date.now() / 1000, end: Number.NaN }
+        cuts.push(cut)
+        return effect.pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              cut.end = Date.now() / 1000
+            }),
+          ),
+        )
+      }),
+  }
+}
+
+export interface RawFrame {
+  readonly at: number
+  readonly file: string
+}
+
+export interface ClipFrames {
+  readonly folder: string
+  readonly name: string
+  readonly notes: string
+  readonly window: AppWindow
+  readonly scale: number
+  readonly frames: ReadonlyArray<RawFrame>
+  readonly endedAt: number
+  readonly timeline: Timeline
+}
+
+export const writeClip = (spec: ClipFrames) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const { timeline, window } = spec
+    const { startedAt, cuts, loop } = timeline
+    const raw = path.join(spec.folder, "raw")
+    const framesFolder = path.join(spec.folder, "frames")
+    const kept = spec.endedAt - startedAt - cutTime(cuts, spec.endedAt)
+    const count = Math.max(1, Math.floor(kept * CLIP_FPS))
+    const wallAt = (seconds: number) =>
+      cuts.reduce(
+        (wall, cut) => (cut.start <= wall ? wall + cut.end - cut.start : wall),
+        startedAt + seconds,
+      )
+    const ordered = [...spec.frames].sort((a, b) => a.at - b.at)
+    let source = 0
+    for (let index = 0; index < count; index += 1) {
+      const at = wallAt(index / CLIP_FPS)
+      while (
+        source + 1 < ordered.length &&
+        (ordered[source + 1]?.at ?? at) <= at
+      )
+        source += 1
+      const file = ordered[source]?.file
+      if (file === undefined) continue
+      yield* fs
+        .link(file, path.join(framesFolder, frameName(index)))
+        .pipe(Effect.mapError(failed("frame link")))
+    }
+    yield* fs
+      .remove(raw, { recursive: true, force: true })
+      .pipe(Effect.mapError(failed("raw frames")))
+    const seconds = yield* writeClipDocument({
+      folder: spec.folder,
+      window,
+      scale: spec.scale,
+      frames: count,
+      loop,
+      events: timeline.events,
+      notes: spec.notes,
+    })
+    yield* Console.log(
+      `dolly: clip ${spec.name}: ${count} frames, ${seconds.toFixed(1)} s, ${spec.frames.length} captured frames`,
+    )
+    const result: ClipResult = {
+      name: spec.name,
+      frames: count,
+      seconds,
+      folder: spec.folder,
+    }
+    return result
+  })
+
+export interface ClipDocument {
+  readonly folder: string
+  readonly window: AppWindow
+  readonly scale: number
+  readonly frames: number
+  readonly loop: { readonly from: number; readonly to: number }
+  readonly events: ReadonlyArray<ClipEvent>
+  readonly notes: string
+}
+
+export const writeClipDocument = (clip: ClipDocument) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const seconds = clip.frames / CLIP_FPS
+    const document = {
+      window: { width: clip.window.width, height: clip.window.height },
+      scale: clip.scale,
+      fps: CLIP_FPS,
+      frames: clip.frames,
+      ...(clip.window.trafficLights === undefined
+        ? {}
+        : { trafficLights: clip.window.trafficLights }),
+      loop: {
+        from: clip.loop.from,
+        to: Number.isNaN(clip.loop.to)
+          ? seconds
+          : Math.min(clip.loop.to, seconds),
+      },
+      events: clip.events,
+      notes: clip.notes,
+    }
+    yield* fs
+      .writeFileString(
+        path.join(clip.folder, "clip.json"),
+        `${JSON.stringify(document, null, 2)}\n`,
+      )
+      .pipe(Effect.mapError(failed("clip json")))
+    return seconds
+  })
+
+export const clearClip = (folder: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const raw = path.join(folder, "raw")
+    for (const old of [
+      raw,
+      path.join(folder, "frames"),
+      path.join(folder, "clip.json"),
+    ])
+      yield* fs
+        .remove(old, { recursive: true, force: true })
+        .pipe(Effect.mapError(failed("clear clip")))
+    for (const made of [raw, path.join(folder, "frames")])
+      yield* fs
+        .makeDirectory(made, { recursive: true })
+        .pipe(Effect.mapError(failed("clip folder")))
+    return raw
+  })
 
 export const recordClip = <E, R>(spec: ClipSpec<E, R>) =>
   Effect.gen(function* () {
@@ -121,18 +325,7 @@ export const recordClip = <E, R>(spec: ClipSpec<E, R>) =>
     const path = yield* Path.Path
     const { app } = spec
     const clip = spec.folder
-    const raw = path.join(clip, "raw")
-    const framesFolder = path.join(clip, "frames")
-    for (const old of [raw, framesFolder, path.join(clip, "clip.json")])
-      yield* fs
-        .remove(old, { recursive: true, force: true })
-        .pipe(Effect.mapError(failed("clear clip")))
-    yield* fs
-      .makeDirectory(raw, { recursive: true })
-      .pipe(Effect.mapError(failed("clip folder")))
-    yield* fs
-      .makeDirectory(framesFolder, { recursive: true })
-      .pipe(Effect.mapError(failed("clip folder")))
+    const raw = yield* clearClip(clip)
     yield* prepareFrame(app)
     yield* showCursor(app, spec.cursorAt)
     const queue = yield* Queue.unbounded<{
@@ -189,28 +382,8 @@ export const recordClip = <E, R>(spec: ClipSpec<E, R>) =>
         step: "screencast",
         message: "The screencast sent no frame.",
       })
-    const startedAt = Date.now() / 1000
-    const cuts: Array<{ readonly start: number; end: number }> = []
-    const cutBefore = (wall: number) =>
-      cuts.reduce(
-        (total, cut) =>
-          cut.start >= wall
-            ? total
-            : total +
-              Math.min(wall, Number.isNaN(cut.end) ? wall : cut.end) -
-              cut.start,
-        0,
-      )
-    const now = () => {
-      const wall = Date.now() / 1000
-      return Math.round((wall - startedAt - cutBefore(wall)) * 1000) / 1000
-    }
-    const events: Array<ClipEvent> = []
-    const loop = { from: 0, to: Number.NaN }
-    const mark = (name: string, rect: Rect) =>
-      Effect.sync(() => {
-        events.push({ at: now(), name, rect })
-      })
+    const timeline = makeTimeline(Date.now() / 1000)
+    const { now, mark } = timeline
     const markOn = (name: string, locator: Locator) =>
       rectOf(locator, name, 6000).pipe(
         Effect.flatMap((rect) => mark(name, rect)),
@@ -255,26 +428,9 @@ export const recordClip = <E, R>(spec: ClipSpec<E, R>) =>
             attempt(`choose ${name}`, () => locator.selectOption(value)),
           ),
         ),
-      loopFrom: (seconds) =>
-        Effect.sync(() => {
-          loop.from = seconds
-        }),
-      loopTo: (seconds) =>
-        Effect.sync(() => {
-          loop.to = seconds
-        }),
-      offCamera: (effect) =>
-        Effect.suspend(() => {
-          const cut = { start: Date.now() / 1000, end: Number.NaN }
-          cuts.push(cut)
-          return effect.pipe(
-            Effect.ensuring(
-              Effect.sync(() => {
-                cut.end = Date.now() / 1000
-              }),
-            ),
-          )
-        }),
+      loopFrom: timeline.loopFrom,
+      loopTo: timeline.loopTo,
+      offCamera: timeline.offCamera,
     }
     yield* spec.act(take)
     const endedAt = Date.now() / 1000
@@ -292,61 +448,14 @@ export const recordClip = <E, R>(spec: ClipSpec<E, R>) =>
     }
     yield* Effect.sleep("200 millis")
     yield* Fiber.interrupt(writer)
-    const kept = endedAt - startedAt - cutBefore(endedAt)
-    const count = Math.max(1, Math.floor(kept * CLIP_FPS))
-    const wallAt = (seconds: number) =>
-      cuts.reduce(
-        (wall, cut) => (cut.start <= wall ? wall + cut.end - cut.start : wall),
-        startedAt + seconds,
-      )
-    const ordered = [...frames].sort((a, b) => a.at - b.at)
-    let source = 0
-    for (let index = 0; index < count; index += 1) {
-      const at = wallAt(index / CLIP_FPS)
-      while (
-        source + 1 < ordered.length &&
-        (ordered[source + 1]?.at ?? at) <= at
-      )
-        source += 1
-      const file = ordered[source]?.file
-      if (file === undefined) continue
-      yield* fs
-        .link(file, path.join(framesFolder, frameName(index)))
-        .pipe(Effect.mapError(failed("frame link")))
-    }
-    yield* fs
-      .remove(raw, { recursive: true, force: true })
-      .pipe(Effect.mapError(failed("raw frames")))
-    const seconds = count / CLIP_FPS
-    const clipJson = {
-      window: { width: app.window.width, height: app.window.height },
-      scale: CLIP_SCALE,
-      fps: CLIP_FPS,
-      frames: count,
-      ...(app.window.trafficLights === undefined
-        ? {}
-        : { trafficLights: app.window.trafficLights }),
-      loop: {
-        from: loop.from,
-        to: Number.isNaN(loop.to) ? seconds : Math.min(loop.to, seconds),
-      },
-      events,
-      notes: spec.notes,
-    }
-    yield* fs
-      .writeFileString(
-        path.join(clip, "clip.json"),
-        `${JSON.stringify(clipJson, null, 2)}\n`,
-      )
-      .pipe(Effect.mapError(failed("clip json")))
-    yield* Console.log(
-      `dolly: clip ${spec.name}: ${count} frames, ${seconds.toFixed(1)} s, ${frames.length} screencast frames`,
-    )
-    const result: ClipResult = {
-      name: spec.name,
-      frames: count,
-      seconds,
+    return yield* writeClip({
       folder: clip,
-    }
-    return result
+      name: spec.name,
+      notes: spec.notes,
+      window: app.window,
+      scale: CLIP_SCALE,
+      frames,
+      endedAt,
+      timeline,
+    })
   })

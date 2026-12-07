@@ -4,9 +4,9 @@ Cinematic films of your apps, shot from the real app with a film camera.
 
 https://github.com/user-attachments/assets/a840cd2d-bcdf-4d62-9fa6-da1e26619427
 
-Dolly shoots your real app through Chromium, as still keys at high resolution and as clips of its screencast, then projects each frame onto a window floating in a three.js stage and films it with a virtual camera: depth of field, bloom, a highlight shoulder, vignette and grain, against a virtual clock. Every value in a film is a function of time (`shotAt(t)`), so there are no keyframes. Tune the shot, the look and the window's shader in a Blender-style studio, then render H.264, ProRes, or seamless AV1 loops for a web page.
+Dolly shoots your real app, through Chromium for Electron and web apps and through ScreenCaptureKit and Accessibility for native Mac apps, as still keys at high resolution and as clips of its screen, then projects each frame onto a window floating in a three.js stage and films it with a virtual camera: depth of field, bloom, a highlight shoulder, vignette and grain, against a virtual clock. Every value in a film is a function of time (`shotAt(t)`), so there are no keyframes. Tune the shot, the look and the window's shader in a Blender-style studio, then render H.264, ProRes, or seamless AV1 loops for a web page.
 
-**With an agent:** point your agent at this repo and ask for a film of your app (Electron or web apps only). If you don't have an Electron or web app, or no good way to script its data, ask your agent to clone it in HTML and shoot that with Dolly.
+**With an agent:** point your agent at this repo and ask for a film of your app (Electron, web or native Mac apps). If your app runs only on Windows or Linux, or you have no good way to script its data, ask your agent to clone it in HTML and shoot that with Dolly.
 
 ## Contents
 
@@ -31,10 +31,12 @@ bunx playwright install chromium   # Chrome for Testing, for web apps and render
 
 Rendering encodes with `ffmpeg`, which must be on your `PATH`. Set `DOLLY_CHROMIUM` to use another Chromium instead of Chrome for Testing.
 
+Filming a native Mac app needs Swift (Xcode or its command line tools), which builds Dolly's Mac camera the first time it is used, and Screen Recording and Accessibility turned on for the app you shoot from, such as your terminal, in System Settings → Privacy & Security.
+
 ## Quick Start
 
 ```sh
-bun run new my-app "/Applications/My App.app"   # or the folder of its package.json
+bun run new my-app "/Applications/My App.app"   # an Electron or native Mac app, or the folder of its package.json
 bun run shoot my-app                             # records the tour into projects/my-app/takes/
 bun run studio                                   # http://localhost:4380
 bun run render my-app loop                       # writes projects/my-app/renders/
@@ -48,7 +50,7 @@ bun run render my-app loop                       # writes projects/my-app/render
 
 ## What It Can Film
 
-Dolly's camera works through Chromium's debugging protocol: that is how it takes stills at any scale, reads where elements are and records the screencast.
+For Chromium apps Dolly's camera works through the debugging protocol: that is how it takes stills at any scale, reads where elements are and records the screencast. For native Mac apps it works through macOS: ScreenCaptureKit records the window, Accessibility finds elements, carets and characters and sizes the window, and real mouse and keyboard events drive the app.
 
 | App | How Dolly opens it |
 | --- | --- |
@@ -56,8 +58,16 @@ Dolly's camera works through Chromium's debugging protocol: that is how it takes
 | An Electron app from its source | `camera.openElectron({ executable, args: ["."], cwd })`, as `bun run new` writes it |
 | A web app | `camera.openWeb({ url, serve? })` in Chrome for Testing, starting its server first when `serve` names one |
 | A Chromium app already running with its debugger open | `camera.attachTo({ endpoint })` |
+| A native Mac app (SwiftUI, AppKit, Catalyst, or a Tauri app's window) | `camera.openMac({ app })`, by its `.app` or bundle id |
 
-Native apps (SwiftUI, AppKit, Windows or Linux toolkits) can't be filmed, and neither can apps on another web engine, such as Tauri's, which uses the system's WebKit on macOS.
+A native Mac app is filmed as it is on screen, so:
+
+- **Stills are at the screen's scale**, 2× on a Retina screen, not 3×.
+- **Its data is its own.** It opens with what it already holds, so set it up first. If it is already running, Dolly films that copy and leaves it open.
+- **Hands off while a take runs.** Dolly moves the real mouse and types on the real keyboard into the app's window, and stops the take if another app comes to the front, so no click or key lands elsewhere.
+- **Menus, popovers and sheets** are filmed where they fall inside the window.
+
+When nothing can drive an app, Dolly can still take a plain screen recording: you use the app while it records a Mac app's window or the whole screen with your real cursor, or it takes a video you recorded anywhere else. Either becomes an ordinary clip, so a film treats it like any other, with no marks or events to aim at. See [A screen recording](#a-screen-recording).
 
 ## Projects
 
@@ -77,6 +87,7 @@ projects/<name>/
 | --- | --- |
 | `notes` | A small web page with a field and a list, served by Bun: stills, a clip and a film written by hand |
 | `dolly` | Dolly's own studio served by Vite, showing the Notes film: the film at the top of this page. Shoot `notes` first, since the studio shows its takes |
+| `jot` | A native SwiftUI notes app that the shoot builds with Swift: stills and a clip through the Mac camera, and a loop film |
 
 ## Shooting
 
@@ -120,6 +131,7 @@ export default defineShoot({
 | `attachTo({ endpoint, page?, window?, scale? })` | Uses a Chromium app already running with its debugger open |
 | `still(app, { id, marks?, field? })` | Saves a key: a screenshot, the rectangle of each named locator, and for a text field its caret, its text and where each typed character ends |
 | `clip(app, { act, cursorAt?, notes? })` | Records the screencast at 2× and 30 fps while `act` drives the app with a drawn cursor |
+| `openMac({ app, args?, window?, quit? })` | Opens a native Mac app by its `.app` or bundle id and sets its window to `window` (1280 × 800 unless set); `quit: false` leaves it open after the take |
 
 | Clip take | What it does |
 | --- | --- |
@@ -134,6 +146,51 @@ export default defineShoot({
 | `take.loopFrom(seconds)` · `loopTo(seconds)` | Sets where a loop film starts and ends |
 
 `take.json` is written when the take ends, with the window, the keys and their marks, or the clip's frames and events.
+
+### Native Mac apps
+
+`still` and `clip` take a Mac app too. Where a Chromium app has Playwright locators, a Mac app finds elements through Accessibility with `app.find({ role?, name?, identifier?, value?, exact?, index? })`: `role` is the element's kind (`button`, `textField`, `row`, `text` …), `name` its title, label, placeholder or text, and `identifier` the `accessibilityIdentifier` it was given.
+
+```ts
+const app = await camera.openMac({ app: "/Applications/Jot.app" })
+const draft = app.find({ identifier: "draft" })
+await camera.still(app, { id: "empty", field: { element: draft } })
+await draft.fill("Film the launch")
+await camera.still(app, { id: "typed", field: { element: draft, chars: true } })
+await camera.clip(app, {
+  act: async (take) => {
+    await take.click("field", draft)
+    await take.type(" on Friday")
+    await take.press("enter")
+  },
+})
+```
+
+| Mac app | What it does |
+| --- | --- |
+| `app.find(query)` | An element, looked up when it is used; `rect()`, `press()`, `focus()` and `fill(text)` act on it off camera |
+| `app.press(keys)` · `app.type(text)` | Presses a key or a chord such as `cmd+shift+z`, or types text, off camera |
+| `still(app, { id, marks?, field? })` | `marks` and `field.element` are elements; the field's caret and characters are read through Accessibility |
+| `clip(app, { act, cursorAt?, notes? })` | Records the window at the screen's scale while `act` drives it; the take has the clip take's calls with elements for locators, `take.press(keys)` for chords, and no `choose` |
+
+### A screen recording
+
+The worst case, for an app nothing can drive or a screen Dolly can't open: you use it, and Dolly records.
+
+```ts
+const app = await camera.openMac({ app: "/Applications/Jot.app" })
+await camera.record(app)
+await camera.record(await camera.screen(), { seconds: 20 })
+await camera.importClip({ file: "recordings/demo.mov" })
+```
+
+| Camera | What it does |
+| --- | --- |
+| `record(app, { seconds?, notes? })` | Records a Mac app's window, or the screen, while you use it, with your real cursor, until you press Enter or for `seconds` |
+| `screen()` | The whole main screen, to `record` |
+| `importClip({ file, scale?, notes? })` | Makes a clip from a video file, such as a screen recording from Windows or Linux, at 30 fps; `scale` is its pixels per point (2), and the path is from the project's folder |
+
+Run a recording from a terminal to stop it with Enter; anywhere else, give it `seconds`.
 
 ## Films
 
@@ -252,7 +309,7 @@ bun run studio         # Vite dev server for the studio (http://localhost:4380)
 
 | Folder | Holds |
 | --- | --- |
-| `camera/` | The shooting kit: opening apps, stills, clips, the cursor |
+| `camera/` | The shooting kit: opening apps, stills, clips, the cursor; `camera/mac/` is the Mac camera, in Swift |
 | `src/film/` | The film kit: shots, takes, looks, loops, titles, score |
 | `src/stage/` | The three.js stage, the window material and the film pass |
 | `src/studio/` | The studio |

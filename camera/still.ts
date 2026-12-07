@@ -1,7 +1,13 @@
 import { Console, Effect, FileSystem, Path, Result } from "effect"
 import * as Base64 from "effect/encoding/Base64"
 import type { Locator } from "playwright"
-import { AppFailed, attempt, settle, type App } from "@camera/app"
+import {
+  AppFailed,
+  attempt,
+  settle,
+  type App,
+  type AppWindow,
+} from "@camera/app"
 
 export interface Rect {
   readonly x: number
@@ -288,7 +294,7 @@ export const still = (app: App, folder: string, spec: Still) =>
   })
 
 export const writeTake = (
-  app: App,
+  window: AppWindow,
   folder: string,
   scale: number,
   keys: ReadonlyArray<Key>,
@@ -297,11 +303,11 @@ export const writeTake = (
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const take = {
-      window: { width: app.window.width, height: app.window.height },
+      window: { width: window.width, height: window.height },
       scale,
-      ...(app.window.trafficLights === undefined
+      ...(window.trafficLights === undefined
         ? {}
-        : { trafficLights: app.window.trafficLights }),
+        : { trafficLights: window.trafficLights }),
       keys,
     }
     yield* fs

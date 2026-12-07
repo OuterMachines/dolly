@@ -1,3 +1,4 @@
+import { resolve } from "node:path"
 import { Effect, type Context } from "effect"
 import type { Locator } from "playwright"
 import {
@@ -13,6 +14,18 @@ import {
 } from "@camera/app"
 import { recordClip, type ClipResult, type Take } from "@camera/clip"
 import type { Aim } from "@camera/cursor"
+import { importClip } from "@camera/import"
+import {
+  isMacApp,
+  macStill,
+  openMac,
+  openScreen,
+  recordMac,
+  recordMacClip,
+  type MacApp,
+  type MacClip,
+  type MacStill,
+} from "@camera/mac"
 import type { ShootContext, ShootServices } from "@camera/shoot"
 import {
   still,
@@ -47,6 +60,24 @@ export interface Attach {
   readonly page?: (url: string) => boolean
   readonly window?: AppWindow
   readonly scale?: number
+}
+
+export interface Mac {
+  readonly app: string
+  readonly args?: ReadonlyArray<string>
+  readonly window?: { readonly width: number; readonly height: number }
+  readonly quit?: boolean
+}
+
+export interface Recording {
+  readonly seconds?: number
+  readonly notes?: string
+}
+
+export interface ImportedClip {
+  readonly file: string
+  readonly scale?: number
+  readonly notes?: string
 }
 
 export interface ClipTake {
@@ -85,8 +116,18 @@ export interface Camera extends ShootContext {
   readonly openElectron: (electron: Electron) => Promise<App>
   readonly openWeb: (web: Web) => Promise<App>
   readonly attachTo: (attach: Attach) => Promise<App>
-  readonly still: (app: App, still: Still) => Promise<Key>
-  readonly clip: (app: App, clip: Clip) => Promise<ClipResult>
+  readonly openMac: (mac: Mac) => Promise<MacApp>
+  readonly screen: () => Promise<MacApp>
+  readonly record: (app: MacApp, recording?: Recording) => Promise<ClipResult>
+  readonly importClip: (clip: ImportedClip) => Promise<ClipResult>
+  readonly still: {
+    (app: App, still: Still): Promise<Key>
+    (app: MacApp, still: MacStill): Promise<Key>
+  }
+  readonly clip: {
+    (app: App, clip: Clip): Promise<ClipResult>
+    (app: MacApp, clip: MacClip): Promise<ClipResult>
+  }
 }
 
 const appPage = (url: string) => !url.startsWith("devtools://")
@@ -116,9 +157,9 @@ export const makeCamera = (
   context: ShootContext,
 ) => {
   const run = Effect.runPromiseWith(services)
-  const scales = new WeakMap<App, number>()
+  const scales = new WeakMap<App | MacApp, number>()
   const keys: Array<Key> = []
-  const shotFrom: Array<App> = []
+  const shotFrom: Array<App | MacApp> = []
   const opened = (scale: number | undefined) => (app: App) => {
     scales.set(app, scale ?? STILL_SCALE)
     return app
@@ -169,7 +210,44 @@ export const makeCamera = (
           window: attach.window ?? WINDOW,
         }),
       ).then(opened(attach.scale)),
-    still: (app, spec) =>
+    openMac: (mac) =>
+      run(
+        openMac({
+          app: mac.app,
+          args: mac.args ?? [],
+          window: mac.window ?? WINDOW,
+          quit: mac.quit ?? true,
+        }),
+      ).then((app) => {
+        scales.set(app, app.scale)
+        return app
+      }),
+    screen: () =>
+      run(openScreen).then((app) => {
+        scales.set(app, app.scale)
+        return app
+      }),
+    record: (app, recording) =>
+      run(
+        recordMac({
+          app,
+          folder: context.folder,
+          name: context.take,
+          notes: recording?.notes ?? "",
+          seconds: recording?.seconds,
+        }),
+      ),
+    importClip: (clip) =>
+      run(
+        importClip({
+          file: resolve(context.project, clip.file),
+          folder: context.folder,
+          name: context.take,
+          notes: clip.notes ?? "",
+          scale: clip.scale ?? 2,
+        }),
+      ),
+    still: (app: App | MacApp, spec: Still | MacStill) =>
       keys.some((key) => key.id === spec.id)
         ? Promise.reject(
             new AppFailed({
@@ -178,31 +256,48 @@ export const makeCamera = (
             }),
           )
         : run(
-            scaleTo(app, scales.get(app) ?? STILL_SCALE).pipe(
-              Effect.andThen(still(app, context.folder, spec)),
-            ),
+            isMacApp(app)
+              ? macStill(app, context.folder, spec as MacStill)
+              : scaleTo(app, scales.get(app) ?? STILL_SCALE).pipe(
+                  Effect.andThen(still(app, context.folder, spec as Still)),
+                ),
           ).then((key) => {
             keys.push(key)
             shotFrom.push(app)
             return key
           }),
-    clip: (app, clip) =>
+    clip: (app: App | MacApp, clip: Clip | MacClip) =>
       run(
-        recordClip({
-          app,
-          folder: context.folder,
-          name: context.take,
-          notes: clip.notes ?? "",
-          cursorAt: clip.cursorAt ?? centreOf(app.window),
-          act: (take) => fromPromise("act", () => clip.act(clipTake(take))),
-        }),
+        isMacApp(app)
+          ? recordMacClip({
+              app,
+              folder: context.folder,
+              name: context.take,
+              notes: clip.notes ?? "",
+              cursorAt: clip.cursorAt ?? centreOf(app.window),
+              act: (clip as MacClip).act,
+            })
+          : recordClip({
+              app,
+              folder: context.folder,
+              name: context.take,
+              notes: clip.notes ?? "",
+              cursorAt: clip.cursorAt ?? centreOf(app.window),
+              act: (take) =>
+                fromPromise("act", () => (clip as Clip).act(clipTake(take))),
+            }),
       ),
   }
   const finish = Effect.suspend(() => {
     const app = shotFrom.at(-1)
     return app === undefined
       ? Effect.void
-      : writeTake(app, context.folder, scales.get(app) ?? STILL_SCALE, keys)
+      : writeTake(
+          app.window,
+          context.folder,
+          scales.get(app) ?? STILL_SCALE,
+          keys,
+        )
   })
   return { camera, finish }
 }

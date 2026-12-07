@@ -79,6 +79,7 @@ export const spawnRun = (run: Run) =>
 export interface Finished {
   readonly code: number
   readonly stdout: string
+  readonly stderr: string
 }
 
 export const finishRun = (run: Run) =>
@@ -88,9 +89,13 @@ export const finishRun = (run: Run) =>
       const stdout = yield* Stream.mkString(
         Stream.decodeText(handle.stdout),
       ).pipe(Effect.forkScoped)
-      yield* Stream.runDrain(handle.stderr)
+      const stderr = yield* Stream.mkString(Stream.decodeText(handle.stderr))
       const code = Number(yield* handle.exitCode)
-      const finished: Finished = { code, stdout: yield* Fiber.join(stdout) }
+      const finished: Finished = {
+        code,
+        stdout: yield* Fiber.join(stdout),
+        stderr,
+      }
       return finished
     }),
   ).pipe(

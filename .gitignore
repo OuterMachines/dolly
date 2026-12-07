@@ -2,3 +2,4 @@ node_modules/
 dist/
 projects/*/takes/
 projects/*/renders/
+projects/*/app/build/
