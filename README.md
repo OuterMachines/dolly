@@ -1,11 +1,9 @@
+
+
+
 # Dolly
 
-<a href="docs/dolly.mp4"><img src="docs/dolly-poster.webp" alt="Dolly's Stage view: the film camera, its key light and its frame over the window of the Notes example app" width="100%"></a>
-
-[Watch Dolly filmed with Dolly](docs/dolly.mp4) (27 s, 1080p): its studio plays
-a film, orbits the stage, scrubs the timeline, splits an area into a second
-lens and tints the window's glass in the shader editor. The film is the `dolly`
-project, made with `bun run shoot dolly` and `bun run render dolly product`.
+https://github.com/user-attachments/assets/a840cd2d-bcdf-4d62-9fa6-da1e26619427
 
 Dolly films apps the way a film is made. The real app is shot with scripted
 content, as still keys at high resolution and as clips from its screencast.
