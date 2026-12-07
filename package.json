@@ -6,10 +6,10 @@
   "type": "module",
   "packageManager": "bun@1.4.4",
   "scripts": {
-    "dev": "bun node_modules/vite/bin/vite.js",
+    "studio": "bun node_modules/vite/bin/vite.js",
+    "new": "bun scripts/new.ts",
+    "shoot": "bun scripts/shoot.ts",
     "render": "bun scripts/render.ts",
-    "stage": "bun stage/stage.ts",
-    "stage:landing": "bun stage/stage.ts --landing",
     "typecheck": "effect-tsgo tsrs --noEmit",
     "format": "oxfmt",
     "format:check": "oxfmt --check"

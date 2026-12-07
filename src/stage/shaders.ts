@@ -27,7 +27,7 @@ void main() {
 }
 `
 
-export const WINDOW_FRAGMENT = /* glsl */ `
+export const WINDOW_PRELUDE = /* glsl */ `
 precision highp float;
 out highp vec4 fragColor;
 
@@ -75,8 +75,9 @@ varying vec3 vWorld;
 varying float vDepth;
 
 ${SHARED}
+`
 
-float inside(vec4 rect, vec2 point) {
+export const WINDOW_FUNCTIONS = `float inside(vec4 rect, vec2 point) {
   vec2 low = rect.xy;
   vec2 high = rect.xy + rect.zw;
   return step(low.x, point.x) * step(point.x, high.x) * step(low.y, point.y) * step(point.y, high.y);
@@ -180,50 +181,6 @@ vec3 subpixelMask(vec2 cell, vec2 footprint) {
     band(x, 1.0 + gap, 2.0 - gap, wx),
     band(x, 2.0 + gap, 3.0 - gap, wx)
   ) * rows;
-}
-
-void main() {
-  if (silhouette > 0.5) {
-    fragColor = vec4(1.0, 1.0, 1.0, mix(1.0, vDepth, depthInAlpha));
-    return;
-  }
-  vec2 point = vPoint;
-  vec2 uv = point / windowSize;
-  float bias = exp2(mipBias);
-  vec2 gx = dFdx(uv) * bias;
-  vec2 gy = dFdy(uv) * bias;
-  float aa = max(0.5 * max(length(dFdx(point)), length(dFdy(point))), 0.05);
-  vec3 smoothColor = twin(point, gx, gy, aa);
-
-  vec2 pixel = point * density;
-  vec2 footprint = fwidth(pixel);
-  float detail = 1.0 - smoothstep(detailFrom, detailTo, max(footprint.x, footprint.y));
-  vec3 color = smoothColor;
-  if (detail > 0.0) {
-    vec2 cellCentre = (floor(pixel) + 0.5) / density;
-    vec3 lit = twin(cellCentre, vec2(0.0), vec2(0.0), 0.02);
-    float fill = ((1.0 - 2.0 * gap) / 3.0) * (rowBottom - rowTop);
-    vec3 mask = subpixelMask(fract(pixel), footprint);
-    vec3 emitted = lit * (mask * (1.0 / fill) * (1.0 - glow) + glow);
-    color = mix(smoothColor, emitted, detail);
-  }
-
-  vec2 fromPool = vWorld.xy - poolCentre;
-  float pool = exp(-dot(fromPool, fromPool) / (2.0 * poolSigma * poolSigma));
-  color *= mix(poolLow, poolHigh, pool) * display;
-
-  vec3 normal = vec3(0.0, 0.0, 1.0);
-  vec3 toCamera = normalize(cameraPosition - vWorld);
-  float fresnel = pow(1.0 - max(dot(normal, toCamera), 0.0), fresnelPower);
-  vec3 toLight = normalize(lightPosition - vWorld);
-  float highlight = pow(max(dot(normal, normalize(toLight + toCamera)), 0.0), 24.0);
-  color += vec3(1.0, 0.97, 0.93) * sheen * (pool + 6.0 * fresnel + 3.0 * highlight);
-
-  float inward = -roundedBox(point - windowSize * 0.5, windowSize * 0.5, corner);
-  float rimMask = 1.0 - smoothstep(0.0, max(rimWidth, 0.001), inward);
-  color += vec3(rim) * rimMask * (0.6 + pool + 4.0 * fresnel);
-
-  fragColor = vec4(color, mix(1.0, vDepth, depthInAlpha));
 }
 `
 

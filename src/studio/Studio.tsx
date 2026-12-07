@@ -1,36 +1,38 @@
 import { Effect } from "effect"
-import { useEffect, useState, type ReactNode } from "react"
-import { FILMS, filmEntry } from "@/film/films"
+import { useEffect, useRef, useState } from "react"
+import { filmOf, takesUrl } from "@/film/project"
+import { PROJECTS, projectOf } from "@/film/projects"
+import { loadMaterial, MaterialUnreadable } from "@/film/material"
 import { loadTake } from "@/film/take"
 import { loadTitleFonts } from "@/stage/titles"
+import { Workspace } from "@/studio/Areas"
+import {
+  DEFAULT_LAYOUTS,
+  findArea,
+  loadLayouts,
+  saveLayouts,
+  WORKSPACES,
+  type Layout,
+} from "@/studio/layout"
 import { EngineContext, useEngine } from "@/studio/context"
-import { DevelopPage } from "@/studio/DevelopPage"
 import { Engine } from "@/studio/engine"
-import { ScorePage } from "@/studio/ScorePage"
-import { ShaderPage } from "@/studio/ShaderPage"
-import { LensPage, StagePage } from "@/studio/StagePage"
-import { TwinPage } from "@/studio/TwinPage"
 
-interface Page {
-  readonly title: string
-  readonly view: () => ReactNode
+const asked = (name: string) =>
+  new URLSearchParams(window.location.search).get(name)
+
+const askedProject = () => projectOf(asked("project"))
+
+const askedFilm = () => {
+  const project = askedProject()
+  return project === undefined ? undefined : filmOf(project, asked("film"))
 }
 
-const PAGES: ReadonlyArray<Page> = [
-  { title: "The stage", view: () => <StagePage /> },
-  { title: "Through the lens", view: () => <LensPage /> },
-  { title: "The twin", view: () => <TwinPage /> },
-  { title: "The window's shader", view: () => <ShaderPage /> },
-  { title: "Develop", view: () => <DevelopPage /> },
-  { title: "The score", view: () => <ScorePage /> },
-]
-
-const askedFilm = () =>
-  filmEntry(new URLSearchParams(window.location.search).get("film") ?? "launch")
-
-const switchFilm = (id: string) => {
+const open = (project: string, film: string | undefined) => {
   const query = new URLSearchParams(window.location.search)
-  query.set("film", id)
+  query.set("project", project)
+  if (film === undefined) query.delete("film")
+  else query.set("film", film)
+  query.delete("take")
   query.set("t", "0")
   window.location.search = `?${query.toString()}`
 }
@@ -40,12 +42,45 @@ const Shell = () => {
   const [page, setPage] = useState(() =>
     Number(new URLSearchParams(window.location.search).get("page") ?? "0"),
   )
+  const [layouts, setLayouts] = useState(loadLayouts)
+  const [maximized, setMaximized] = useState<string | undefined>(undefined)
+  const hovered = useRef<string | undefined>(undefined)
+  const name = WORKSPACES[page] ?? "Stage"
+  const layout: Layout = layouts[name] ?? DEFAULT_LAYOUTS[name]
+  const shown = useRef({ layout, maximized })
+  useEffect(() => {
+    shown.current = { layout, maximized }
+  })
+  const choose = (index: number) => {
+    setPage(index)
+    setMaximized(undefined)
+  }
+  useEffect(() => {
+    const timer = window.setTimeout(() => saveLayouts(layouts), 250)
+    return () => window.clearTimeout(timer)
+  }, [layouts])
   useEffect(() => {
     const keys = (event: KeyboardEvent) => {
-      if (event.target instanceof HTMLInputElement) {
+      if (
+        event.target instanceof HTMLInputElement ||
+        event.target instanceof HTMLTextAreaElement
+      ) {
         return
       }
-      if (event.code === "Space") {
+      if (event.code === "Space" && event.ctrlKey) {
+        event.preventDefault()
+        const current = shown.current
+        const target = hovered.current
+        if (current.maximized !== undefined) {
+          setMaximized(undefined)
+        } else if (
+          target !== undefined &&
+          current.layout.kind === "split" &&
+          findArea(current.layout, target) !== undefined
+        ) {
+          setMaximized(target)
+        }
+      } else if (event.code === "Space") {
         event.preventDefault()
         engine.toggle()
       } else if (event.code === "ArrowLeft") {
@@ -56,8 +91,9 @@ const Shell = () => {
         engine.seek(0)
       } else if (/^Digit[1-9]$/u.test(event.code)) {
         const index = Number(event.code.slice(5)) - 1
-        if (index < PAGES.length) {
+        if (index < WORKSPACES.length) {
           setPage(index)
+          setMaximized(undefined)
         }
       }
     }
@@ -75,45 +111,77 @@ const Shell = () => {
     window.history.replaceState(null, "", `?${query.toString()}`)
     return undefined
   }, [page, resting])
-  const current = PAGES[page] ?? PAGES[0]
   return (
     <div className="studio">
       <header className="studio-header">
         <span className="studio-brand">Dolly</span>
-        <span>
-          {String(page + 1).padStart(2, "0")} /{" "}
-          {String(PAGES.length).padStart(2, "0")} · {current?.title}
-        </span>
-        <nav className="studio-pages">
-          {PAGES.map((entry, index) => (
+        <nav className="segmented" aria-label="Workspaces">
+          {WORKSPACES.map((entry, index) => (
             <button
-              key={entry.title}
+              key={entry}
               type="button"
+              title={`${entry} · ${index + 1}`}
               data-active={index === page}
-              onClick={() => setPage(index)}
+              onClick={() => choose(index)}
             >
-              {String(index + 1).padStart(2, "0")}
+              {entry}
             </button>
           ))}
         </nav>
+        <span className="studio-credit">
+          {engine.film.title}, behind the scenes · {engine.film.output.width} ×{" "}
+          {engine.film.output.height}, {engine.film.fps} fps
+        </span>
         <select
-          className="studio-film"
-          value={engine.film.id}
-          onChange={(event) => switchFilm(event.currentTarget.value)}
+          className="picker"
+          aria-label="Project"
+          value={engine.project.id}
+          onChange={(event) => open(event.currentTarget.value, undefined)}
         >
-          {FILMS.map((entry) => (
+          {PROJECTS.map((project) => (
+            <option key={project.id} value={project.id}>
+              {project.app}
+            </option>
+          ))}
+        </select>
+        <select
+          className="picker"
+          aria-label="Film"
+          value={engine.entry.id}
+          onChange={(event) =>
+            open(engine.project.id, event.currentTarget.value)
+          }
+        >
+          {engine.project.films.map((entry) => (
             <option key={entry.id} value={entry.id}>
               {entry.title}
             </option>
           ))}
         </select>
-        <span className="studio-credit">
-          {engine.film.title}, behind the scenes · three.js,{" "}
-          {engine.film.output.width} × {engine.film.output.height},{" "}
-          {engine.film.fps} fps
-        </span>
       </header>
-      <main className="studio-body">{current?.view()}</main>
+      <main className="studio-body">
+        <Workspace
+          key={name}
+          name={name}
+          layout={layout}
+          maximized={maximized}
+          onChange={(next) =>
+            setLayouts((current) => ({ ...current, [name]: next }))
+          }
+          onMaximize={setMaximized}
+          onHover={(id) => {
+            hovered.current = id
+          }}
+          onReset={() => {
+            setMaximized(undefined)
+            setLayouts((current) =>
+              Object.fromEntries(
+                Object.entries(current).filter(([key]) => key !== name),
+              ),
+            )
+          }}
+        />
+      </main>
     </div>
   )
 }
@@ -124,26 +192,29 @@ export const Studio = () => {
   useEffect(() => {
     let made: Engine | undefined
     let cancelled = false
+    const project = askedProject()
+    const entry = askedFilm()
+    if (project === undefined || entry === undefined) {
+      setProblem("No project has a film yet: add one under projects/.")
+      return undefined
+    }
     void Effect.runPromise(
       Effect.all([
-        loadTake(
-          new URLSearchParams(window.location.search).get("take") ??
-            askedFilm()?.take ??
-            "launch",
-        ),
+        loadTake(takesUrl(project), asked("take") ?? entry.take),
+        loadMaterial(project.id, entry.id),
         Effect.promise(loadTitleFonts),
       ]).pipe(
         Effect.match({
-          onFailure: (error) => setProblem(String(error)),
-          onSuccess: ([take]) => {
-            const entry = askedFilm()
-            if (!cancelled && entry !== undefined) {
-              made = new Engine(take, entry)
-              made.seek(
-                Number(
-                  new URLSearchParams(window.location.search).get("t") ?? "0",
-                ),
-              )
+          onFailure: (error) =>
+            setProblem(
+              error instanceof MaterialUnreadable
+                ? error.message
+                : `${String(error)}. Shoot it with bun run shoot ${project.id}.`,
+            ),
+          onSuccess: ([take, material]) => {
+            if (!cancelled) {
+              made = new Engine(project, take, entry, material)
+              made.seek(Number(asked("t") ?? "0"))
               setEngine(made)
             }
           },
@@ -156,7 +227,20 @@ export const Studio = () => {
     }
   }, [])
   if (engine === undefined) {
-    return <div className="loading">{problem ?? "Loading the take"}</div>
+    return (
+      <div className="loading">
+        {problem ?? "Loading the take"}
+        {problem === undefined ? null : (
+          <nav className="studio-projects">
+            {PROJECTS.map((project) => (
+              <a key={project.id} href={`?project=${project.id}`}>
+                {project.app}
+              </a>
+            ))}
+          </nav>
+        )}
+      </div>
+    )
   }
   return (
     <EngineContext value={engine}>

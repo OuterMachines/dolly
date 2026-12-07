@@ -15,7 +15,7 @@ import {
 import type { Film, Shot } from "@/film/shot"
 import type { Vec3 } from "@/film/math"
 
-const ACCENT = new Color(0.16, 0.42, 1).multiplyScalar(0.55)
+const ACCENT = new Color("#78c8f5").multiplyScalar(0.55)
 const WARM = new Color(0.95, 0.86, 0.62).multiplyScalar(0.45)
 const QUIET = new Color(0.5, 0.5, 0.52).multiplyScalar(0.25)
 const GRID = new Color(0.4, 0.4, 0.42).multiplyScalar(0.045)

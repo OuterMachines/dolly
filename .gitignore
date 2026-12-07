@@ -1,4 +1,4 @@
 node_modules/
 dist/
-takes/
-renders/
+projects/*/takes/
+projects/*/renders/

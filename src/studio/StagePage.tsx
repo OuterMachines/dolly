@@ -1,9 +1,7 @@
 import { Vector3 } from "three"
 import type { Anchors } from "@/stage/gizmos"
 import { useEngine } from "@/studio/context"
-import { Inspector } from "@/studio/Inspector"
-import { Timeline } from "@/studio/Timeline"
-import { Viewport } from "@/studio/Viewport"
+import { useView, Viewport } from "@/studio/Viewport"
 
 interface Callout {
   readonly anchor: keyof Anchors
@@ -15,8 +13,8 @@ interface Callout {
 }
 
 const Axes = () => {
-  const engine = useEngine()
-  const camera = engine.viewCamera
+  useEngine()
+  const camera = useView().camera
   const axis = (direction: Vector3) => {
     const view = direction.clone().transformDirection(camera.matrixWorldInverse)
     return { x: 22 + view.x * 16, y: 22 - view.y * 16 }
@@ -24,7 +22,7 @@ const Axes = () => {
   const ends = [
     { name: "x", colour: "#e5675c", point: axis(new Vector3(1, 0, 0)) },
     { name: "y", colour: "#7fc46b", point: axis(new Vector3(0, 1, 0)) },
-    { name: "z", colour: "#69b1ff", point: axis(new Vector3(0, 0, 1)) },
+    { name: "z", colour: "#78c8f5", point: axis(new Vector3(0, 0, 1)) },
   ]
   return (
     <svg className="axes" viewBox="0 0 44 44">
@@ -56,6 +54,7 @@ const Axes = () => {
 
 const Callouts = () => {
   const engine = useEngine()
+  const view = useView()
   const anchors = engine.gizmos.anchors
   const camera = engine.shot.camera
   const take = engine.take.take
@@ -111,7 +110,7 @@ const Callouts = () => {
     {
       anchor: "window",
       title: "Window",
-      detail: `the real Outer app · ${take.window.width} × ${take.window.height} pt`,
+      detail: `the real ${engine.project.app} app · ${take.window.width} × ${take.window.height} pt`,
       dx: 70,
       dy: 64,
       accent: false,
@@ -119,7 +118,7 @@ const Callouts = () => {
   ]
   const placed = callouts.map((callout) => ({
     callout,
-    at: engine.project(anchors[callout.anchor]),
+    at: view.toScreen(anchors[callout.anchor]),
   }))
   return (
     <div className="overlay">
@@ -133,14 +132,14 @@ const Callouts = () => {
                 y1={at.y}
                 x2={at.x + callout.dx}
                 y2={at.y + callout.dy}
-                stroke={callout.accent ? "var(--accent)" : "#77777e"}
+                stroke={callout.accent ? "var(--accent)" : "#6e6e6e"}
                 strokeWidth={0.8}
               />
               <circle
                 cx={at.x}
                 cy={at.y}
                 r={2.5}
-                fill={callout.accent ? "var(--accent)" : "#d8d8dc"}
+                fill={callout.accent ? "var(--accent)" : "#cecece"}
               />
             </g>
           ))}
@@ -174,39 +173,11 @@ const Callouts = () => {
   )
 }
 
-export const StagePage = () => {
-  const engine = useEngine()
-  return (
-    <div className="layout-stage">
-      <div className="panel">
-        <div className="panel-label">
-          Scene <span>· frame {engine.frame()}</span>
-        </div>
-        <Viewport mode="scene" />
-        <Callouts />
-        <Axes />
-      </div>
-      <Inspector />
-      <Timeline />
-    </div>
-  )
-}
+export const SceneView = () => (
+  <Viewport mode="scene">
+    <Callouts />
+    <Axes />
+  </Viewport>
+)
 
-export const LensPage = () => {
-  const engine = useEngine()
-  return (
-    <div className="layout-stage">
-      <div className="panel">
-        <div className="panel-label">
-          Through the lens{" "}
-          <span>
-            · {engine.shot.beat} · frame {engine.frame()}
-          </span>
-        </div>
-        <Viewport mode="lens" />
-      </div>
-      <Inspector />
-      <Timeline />
-    </div>
-  )
-}
+export const LensView = () => <Viewport mode="lens" />

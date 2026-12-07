@@ -8,14 +8,17 @@ import {
   WebGLRenderer,
 } from "three"
 import { frameCount, timeOfFrame } from "@/film/clock"
-import { filmEntry } from "@/film/films"
 import { initialLook, read } from "@/film/look"
-import { encodeWav, renderScore } from "@/film/score"
+import { describeProblem, loadMaterial, materialFile } from "@/film/material"
+import { filmOf, takesUrl } from "@/film/project"
+import { projectOf } from "@/film/projects"
+import { encodeWav } from "@/film/score"
 import { loadTake } from "@/film/take"
 import { shotKeys, Stage } from "@/stage/stage"
 import { loadTitleFonts } from "@/stage/titles"
 
 export interface FilmReady {
+  readonly project: string
   readonly film: string
   readonly take: string
   readonly frames: number
@@ -40,7 +43,9 @@ declare global {
 }
 
 const params = new URLSearchParams(window.location.search)
-const entry = filmEntry(params.get("film") ?? "launch")
+const project = projectOf(params.get("project"))
+const entry =
+  project === undefined ? undefined : filmOf(project, params.get("film"))
 const keyScale = Number(params.get("scale") ?? "8")
 
 const post = (path: string, body: BodyInit) =>
@@ -54,11 +59,16 @@ const post = (path: string, body: BodyInit) =>
 
 const setup = Effect.runPromise(
   Effect.all([
-    loadTake(params.get("take") ?? entry?.take ?? "launch"),
+    project === undefined || entry === undefined
+      ? Effect.fail(new Error("No such film"))
+      : loadTake(takesUrl(project), params.get("take") ?? entry.take),
+    project === undefined || entry === undefined
+      ? Effect.succeed(undefined)
+      : loadMaterial(project.id, entry.id),
     Effect.promise(loadTitleFonts),
   ]),
-).then(([take]) => {
-  if (entry === undefined) {
+).then(([take, material]) => {
+  if (project === undefined || entry === undefined) {
     return Promise.reject(new Error("No film"))
   }
   const canvas = document.createElement("canvas")
@@ -76,12 +86,21 @@ const setup = Effect.runPromise(
     Math.min(take.take.scale, keyScale),
     entry,
   )
+  const problem =
+    material === undefined ? undefined : stage.useMaterial(material)
+  if (material !== undefined && problem !== undefined) {
+    return Promise.reject(
+      new Error(
+        `${materialFile(project.id, entry.id)}: ${describeProblem(material, problem)}`,
+      ),
+    )
+  }
   const film = stage.film
   const width = Number(params.get("width") ?? film.output.width)
   const height = Number(params.get("height") ?? film.output.height)
   canvas.width = width
   canvas.height = height
-  const look = initialLook(entry.id, film.look)
+  const look = initialLook(project.id, entry.id, film.look)
   const output = new WebGLRenderTarget(width, height, {
     type: UnsignedByteType,
     depthBuffer: false,
@@ -99,6 +118,7 @@ const setup = Effect.runPromise(
     return new ImageData(new Uint8ClampedArray(pixels), width, height)
   }
   return {
+    project,
     take,
     stage,
     film,
@@ -114,14 +134,15 @@ const setup = Effect.runPromise(
 })
 
 window.film = {
-  ready: setup.then(({ take, film, width, height }) => ({
+  ready: setup.then(({ project, take, film, width, height }) => ({
+    project: project.id,
     film: film.id,
     take: take.name,
     frames: frameCount(film.duration, film.fps),
     fps: film.fps,
     width,
     height,
-    scored: film.scored,
+    scored: entry?.score !== undefined,
   })),
   frame: async (index) => {
     const { stage, look, output, width, height, place, renderer, pixels } =
@@ -140,7 +161,8 @@ window.film = {
     return performance.now() - started
   },
   score: async () => {
-    const score = await renderScore()
+    const score = await (entry?.score?.render() ??
+      Promise.reject(new Error("The film has no score")))
     await post("/__film/score", encodeWav(score.buffer))
     return score.loudness
   },

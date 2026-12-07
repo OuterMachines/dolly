@@ -10,14 +10,16 @@
     "noEmit": true,
     "paths": {
       "@/*": ["./src/*"],
-      "@stage/*": ["./stage/*"]
+      "@camera/*": ["./camera/*"],
+      "@projects/*": ["./projects/*"]
     }
   },
   "include": [
     "src/**/*.ts",
     "src/**/*.tsx",
     "scripts/**/*.ts",
-    "stage/**/*.ts",
+    "camera/**/*.ts",
+    "projects/**/*.ts",
     "vite.config.ts"
   ]
 }

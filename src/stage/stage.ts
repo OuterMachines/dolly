@@ -1,6 +1,7 @@
 import {
   GLSL3,
   Mesh,
+  WebGLRenderTarget,
   PerspectiveCamera,
   PlaneGeometry,
   Scene,
@@ -19,17 +20,24 @@ import { verticalFov } from "@/film/clock"
 import { read, type Look } from "@/film/look"
 import { radians, type Vec3 } from "@/film/math"
 import { clipFrameKey, type LoadedTake, type Rect } from "@/film/take"
-import type { FilmEntry } from "@/film/films"
+import type { FilmEntry } from "@/film/project"
 import type { Film, Shot } from "@/film/shot"
 import { FilmPass, type FilmTarget } from "@/stage/film-pass"
 import { blankTexture, KeyStore } from "@/stage/keys"
 import {
+  compileMaterial,
+  shaderProblem,
+  type Material,
+  type MaterialProblem,
+} from "@/stage/material"
+import {
   SURFACE_FRAGMENT,
   SURFACE_VERTEX,
-  WINDOW_FRAGMENT,
+  WINDOW_PRELUDE,
   WINDOW_VERTEX,
 } from "@/stage/shaders"
 import { Titles } from "@/stage/titles"
+import { WINDOW_MATERIAL } from "@/stage/window-material"
 
 const NO_RECT = new Vector4(0, 0, 0, 0)
 
@@ -94,12 +102,31 @@ export const shotKeys = (shot: Shot, take: LoadedTake) =>
 
 const DEEPENED_BACKDROP = 0.0095
 
+const builtInShader = () => {
+  const compiled = compileMaterial(WINDOW_MATERIAL, WINDOW_PRELUDE)
+  if (!compiled.ok) {
+    throw new Error(
+      `The built-in window material does not compile: ${compiled.problem.message}`,
+    )
+  }
+  return compiled.source
+}
+
+export class FilmLane {
+  readonly titles = new Titles()
+  readonly pass = new FilmPass()
+
+  dispose() {
+    this.titles.dispose()
+    this.pass.dispose()
+  }
+}
+
 export class Stage {
   readonly scene = new Scene()
   readonly camera = new PerspectiveCamera(34, 16 / 9, 1, 400000)
   readonly keys: KeyStore
-  readonly titles = new Titles()
-  readonly pass = new FilmPass()
+  readonly lane = new FilmLane()
   film: Film
   private readonly blank = blankTexture()
   private readonly windowMaterial: ShaderMaterial
@@ -110,6 +137,7 @@ export class Stage {
   private shownTo: Texture
   private corner = -1
   private lift = -1
+  private readonly trial = new WebGLRenderTarget(1, 1)
 
   constructor(
     readonly renderer: WebGLRenderer,
@@ -125,7 +153,7 @@ export class Stage {
     this.windowMaterial = new ShaderMaterial({
       glslVersion: GLSL3,
       vertexShader: WINDOW_VERTEX,
-      fragmentShader: WINDOW_FRAGMENT,
+      fragmentShader: builtInShader(),
       uniforms: {
         keyFrom: { value: this.blank },
         keyTo: { value: this.blank },
@@ -200,9 +228,45 @@ export class Stage {
       new PlaneGeometry(60000, 60000),
       this.surfaceMaterial,
     )
+    this.windowMesh.frustumCulled = false
     this.scene.add(this.surfaceMesh, this.windowMesh)
     this.film = entry.make(take, 28)
     this.surfaceMesh.visible = this.film.surface
+  }
+
+  useMaterial(material: Material): MaterialProblem | undefined {
+    const compiled = compileMaterial(material, WINDOW_PRELUDE)
+    if (!compiled.ok) {
+      return compiled.problem
+    }
+    const shader = this.windowMaterial
+    const previous = shader.fragmentShader
+    if (compiled.source === previous) {
+      return undefined
+    }
+    shader.fragmentShader = compiled.source
+    shader.needsUpdate = true
+    let problem: MaterialProblem | undefined
+    const debug = this.renderer.debug
+    const reporter = debug.onShaderError
+    debug.onShaderError = (gl, program, _vertex, fragment) => {
+      const log = gl.getShaderInfoLog(fragment) ?? ""
+      problem = shaderProblem(
+        log.trim() === "" ? (gl.getProgramInfoLog(program) ?? "") : log,
+        gl.getShaderSource(fragment) ?? "",
+        compiled,
+      )
+    }
+    const target = this.renderer.getRenderTarget()
+    this.renderer.setRenderTarget(this.trial)
+    this.renderer.render(this.scene, this.camera)
+    this.renderer.setRenderTarget(target)
+    debug.onShaderError = reporter
+    if (problem !== undefined) {
+      shader.fragmentShader = previous
+      shader.needsUpdate = true
+    }
+    return problem
   }
 
   shotAt(time: number, look: Look) {
@@ -330,15 +394,16 @@ export class Stage {
     target: FilmTarget,
     frame: number,
     samples: number,
+    lane: FilmLane = this.lane,
   ) {
     this.setDepthInAlpha(true)
-    this.titles.update(shot.title, target.width, target.height)
-    this.pass.render(
+    lane.titles.update(shot.title, target.width, target.height)
+    lane.pass.render(
       this.renderer,
       this.scene,
       this.camera,
       undefined,
-      this.titles.texture,
+      lane.titles.texture,
       {
         focus: shot.camera.focus,
         blur: read(look, "lens.blur") * shot.camera.aperture,
@@ -370,13 +435,13 @@ export class Stage {
     assign(this.windowMaterial, "silhouette", 1)
     const surface = this.surfaceMesh.visible
     this.surfaceMesh.visible = false
-    this.titles.update(undefined, 4, 4)
-    this.pass.render(
+    this.lane.titles.update(undefined, 4, 4)
+    this.lane.pass.render(
       this.renderer,
       this.scene,
       this.camera,
       undefined,
-      this.titles.texture,
+      this.lane.titles.texture,
       {
         focus: shot.camera.focus,
         blur: read(look, "lens.blur") * shot.camera.aperture,
@@ -407,15 +472,16 @@ export class Stage {
     camera: Camera,
     overlay: Object3D,
     target: FilmTarget,
+    lane: FilmLane = this.lane,
   ) {
     this.setDepthInAlpha(false)
-    this.titles.update(undefined, 4, 4)
-    this.pass.render(
+    lane.titles.update(undefined, 4, 4)
+    lane.pass.render(
       this.renderer,
       this.scene,
       camera,
       overlay,
-      this.titles.texture,
+      lane.titles.texture,
       {
         focus: 1,
         blur: 0,

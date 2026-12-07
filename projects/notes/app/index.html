@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Notes</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --ground: #18181b;
+        --panel: #222226;
+        --line: #303036;
+        --text: #ececf1;
+        --muted: #8e8e98;
+        --accent: #f2b84b;
+        font-family:
+          "SF Pro Text",
+          -apple-system,
+          system-ui,
+          sans-serif;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        height: 100vh;
+        background: var(--ground);
+        color: var(--text);
+        display: flex;
+        flex-direction: column;
+      }
+      header {
+        height: 52px;
+        padding: 0 24px 0 88px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        border-bottom: 1px solid var(--line);
+        font-size: 13px;
+        color: var(--muted);
+      }
+      header strong {
+        color: var(--text);
+        font-weight: 600;
+      }
+      main {
+        width: 640px;
+        margin: 56px auto 0;
+      }
+      form {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 16px 16px 12px;
+      }
+      textarea {
+        width: 100%;
+        min-height: 56px;
+        border: 0;
+        resize: none;
+        outline: none;
+        background: transparent;
+        color: var(--text);
+        font: inherit;
+        font-size: 17px;
+        line-height: 24px;
+        caret-color: var(--accent);
+      }
+      textarea::placeholder {
+        color: var(--muted);
+      }
+      .actions {
+        display: flex;
+        justify-content: flex-end;
+      }
+      button {
+        border: 0;
+        border-radius: 8px;
+        padding: 7px 14px;
+        background: var(--accent);
+        color: #1b1405;
+        font: inherit;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      ul {
+        list-style: none;
+        margin: 28px 0 0;
+        padding: 0;
+        display: grid;
+        gap: 10px;
+      }
+      li {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 14px 16px;
+        font-size: 15px;
+        line-height: 22px;
+        display: flex;
+        justify-content: space-between;
+        gap: 16px;
+      }
+      li time {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      li.new {
+        animation: arrive 420ms cubic-bezier(0.2, 0.8, 0.2, 1);
+        border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+      }
+      @keyframes arrive {
+        from {
+          opacity: 0;
+          transform: translateY(-8px);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <strong>Notes</strong>
+      <span id="count"></span>
+    </header>
+    <main>
+      <form id="compose">
+        <textarea
+          id="note"
+          aria-label="Note"
+          placeholder="Write a note…"
+          rows="2"
+        ></textarea>
+        <div class="actions"><button type="submit">Add note</button></div>
+      </form>
+      <ul id="notes"></ul>
+    </main>
+    <script>
+      const notes = [
+        { text: "Call the framer about the poster", when: "Yesterday" },
+        { text: "Water the ferns", when: "Monday" },
+        { text: "Draft the release notes", when: "Last week" },
+      ]
+      const list = document.getElementById("notes")
+      const field = document.getElementById("note")
+      const count = document.getElementById("count")
+      const show = (fresh) => {
+        list.replaceChildren(
+          ...notes.map((note, index) => {
+            const item = document.createElement("li")
+            if (fresh && index === 0) item.className = "new"
+            const text = document.createElement("span")
+            text.textContent = note.text
+            const when = document.createElement("time")
+            when.textContent = note.when
+            item.append(text, when)
+            return item
+          }),
+        )
+        count.textContent = `${notes.length} notes`
+      }
+      const add = (event) => {
+        event.preventDefault()
+        const text = field.value.trim()
+        if (text === "") return
+        notes.unshift({ text, when: "Just now" })
+        field.value = ""
+        show(true)
+      }
+      document.getElementById("compose").addEventListener("submit", add)
+      field.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" && !event.shiftKey) add(event)
+      })
+      show(false)
+    </script>
+  </body>
+</html>

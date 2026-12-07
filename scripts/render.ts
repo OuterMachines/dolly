@@ -15,11 +15,13 @@ import {
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { chromium } from "playwright"
 import { createServer, type Plugin } from "vite"
-import { filmEntry } from "@/film/films"
-import { outerCheckout } from "@stage/outer"
+import { chromiumExecutable } from "@camera/chromium"
+import { exitOnFailure } from "@camera/failure"
+import { openProduction, openProject } from "@camera/project"
 
 interface RenderOptions {
-  readonly film: string
+  readonly project: string | undefined
+  readonly film: string | undefined
   readonly take: string | undefined
   readonly from: number
   readonly to: number | undefined
@@ -27,7 +29,7 @@ interface RenderOptions {
   readonly height: number | undefined
   readonly out: string | undefined
   readonly master: boolean
-  readonly landing: boolean
+  readonly publish: boolean
   readonly still: boolean
   readonly step: number
 }
@@ -41,12 +43,25 @@ interface Outputs {
 class RenderFailed extends Data.TaggedError("RenderFailed")<{
   readonly step: string
   readonly reason: string
-}> {}
+}> {
+  override get message() {
+    return `${this.step}: ${this.reason}`
+  }
+}
+
+const VALUED = ["take", "from", "to", "width", "height", "out", "step"]
 
 const option = (args: ReadonlyArray<string>, name: string) => {
   const index = args.indexOf(`--${name}`)
   return index < 0 ? undefined : args[index + 1]
 }
+
+const positionals = (args: ReadonlyArray<string>) =>
+  args.filter(
+    (arg, index) =>
+      !arg.startsWith("--") &&
+      !VALUED.some((name) => args[index - 1] === `--${name}`),
+  )
 
 const numberOption = (args: ReadonlyArray<string>, name: string) => {
   const value = option(args, name)
@@ -54,7 +69,8 @@ const numberOption = (args: ReadonlyArray<string>, name: string) => {
 }
 
 const parseOptions = (args: ReadonlyArray<string>): RenderOptions => ({
-  film: option(args, "film") ?? "launch",
+  project: positionals(args)[0],
+  film: positionals(args)[1],
   take: option(args, "take"),
   from: numberOption(args, "from") ?? 0,
   to: numberOption(args, "to"),
@@ -62,7 +78,7 @@ const parseOptions = (args: ReadonlyArray<string>): RenderOptions => ({
   height: numberOption(args, "height"),
   out: option(args, "out"),
   master: args.includes("--master"),
-  landing: args.includes("--landing"),
+  publish: args.includes("--publish"),
   still: args.includes("--still"),
   step: Math.max(1, numberOption(args, "step") ?? 1),
 })
@@ -160,7 +176,7 @@ const filmArguments = (
   options: RenderOptions,
   rate: number,
   size: readonly [number, number],
-  score: string,
+  score: string | undefined,
   output: string,
 ) => [
   "-hide_banner",
@@ -168,21 +184,11 @@ const filmArguments = (
   "error",
   "-y",
   ...rawInput(size[0], size[1], rate),
-  "-ss",
-  String(options.from / rate / options.step),
-  "-i",
-  score,
+  ...(score === undefined
+    ? []
+    : ["-ss", String(options.from / rate / options.step), "-i", score]),
   ...(options.master
-    ? [
-        "-c:v",
-        "prores_ks",
-        "-profile:v",
-        "3",
-        "-pix_fmt",
-        "yuv422p10le",
-        "-c:a",
-        "pcm_s16le",
-      ]
+    ? ["-c:v", "prores_ks", "-profile:v", "3", "-pix_fmt", "yuv422p10le"]
     : [
         "-c:v",
         "libx264",
@@ -196,13 +202,14 @@ const filmArguments = (
         "yuv420p",
         "-movflags",
         "+faststart",
-        "-c:a",
-        "aac",
-        "-b:a",
-        "256k",
       ]),
+  ...(score === undefined
+    ? []
+    : options.master
+      ? ["-c:a", "pcm_s16le"]
+      : ["-c:a", "aac", "-b:a", "256k"]),
   ...colour,
-  "-shortest",
+  ...(score === undefined ? [] : ["-shortest"]),
   output,
 ]
 
@@ -248,77 +255,42 @@ const loopArguments = (
   videos[1] ?? "loop.h264.mp4",
 ]
 
-const chromiumExecutable = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  const configured = process.env["DOLLY_CHROMIUM"]
-  if (configured !== undefined && configured !== "") {
-    return configured
-  }
-  const cache = path.join(
-    process.env["HOME"] ?? "",
-    "Library",
-    "Caches",
-    "ms-playwright",
-  )
-  const folders = yield* fs
-    .readDirectory(cache)
-    .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
-  const candidates = folders
-    .filter((folder) => /^chromium-\d+$/u.test(folder))
-    .sort((left, right) => Number(right.slice(9)) - Number(left.slice(9)))
-    .map((folder) =>
-      path.join(
-        cache,
-        folder,
-        "chrome-mac-arm64",
-        "Google Chrome for Testing.app",
-        "Contents",
-        "MacOS",
-        "Google Chrome for Testing",
-      ),
-    )
-  for (const candidate of candidates) {
-    if (yield* fs.exists(candidate)) {
-      return candidate
-    }
-  }
-  return yield* new RenderFailed({
-    step: "chromium",
-    reason: `No Chrome for Testing under ${cache}; set DOLLY_CHROMIUM`,
-  })
-})
-
 const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const options = parseOptions(process.argv.slice(2))
-  const entry = filmEntry(options.film)
-  if (entry === undefined || entry.id !== options.film) {
+  const project = yield* openProject(options.project)
+  const entry = project.films.find((candidate) => candidate.id === options.film)
+  if (entry === undefined) {
     return yield* new RenderFailed({
       step: "film",
-      reason: `No film ${options.film}`,
+      reason: `${options.film === undefined ? "Name a film" : `${project.id} has no film ${options.film}`}: bun run render ${project.id} <film>, where the films are ${project.films.map((candidate) => candidate.id).join(", ")}.`,
     })
   }
-  const filmRoot = path.resolve(import.meta.dirname, "..")
-  const renders = path.join(filmRoot, "renders")
+  const dollyRoot = path.resolve(import.meta.dirname, "..")
+  const renders = path.join(dollyRoot, "projects", project.id, "renders")
   yield* fs.makeDirectory(renders, { recursive: true })
   const stamp = new Date().toISOString().replace(/[:.]/gu, "-").slice(0, 19)
-  const landing = entry.landing
+  const loop = entry.loop
+  const publish =
+    options.publish && loop !== undefined
+      ? (yield* openProduction(project.id)).publish
+      : undefined
+  if (options.publish && (loop === undefined || publish === undefined))
+    return yield* new RenderFailed({
+      step: "publish",
+      reason:
+        loop === undefined
+          ? `${entry.id} is not a loop film, so it has nothing to publish.`
+          : `${project.id}'s shoot.ts names no publish folder.`,
+    })
   const base =
-    options.landing && landing !== undefined
-      ? path.join(
-          yield* outerCheckout,
-          "products",
-          "docs",
-          "public",
-          "shots",
-          landing.file,
-        )
+    publish !== undefined && loop !== undefined
+      ? path.join(yield* publish, loop.file)
       : path.join(renders, `${entry.id}-${stamp}`)
   const outputs: Outputs =
-    landing === undefined
+    loop === undefined
       ? {
           videos: [options.out ?? `${base}.${options.master ? "mov" : "mp4"}`],
           poster: undefined,
@@ -327,7 +299,7 @@ const program = Effect.gen(function* () {
       : {
           videos: [`${base}.av1.mp4`, `${base}.h264.mp4`],
           poster: `${base}-poster.webp`,
-          mask: landing.flat ? undefined : `${base}-mask.png`,
+          mask: loop.flat ? undefined : `${base}-mask.png`,
         }
   const scorePath = `${path.join(renders, `${entry.id}-${stamp}`)}-score.wav`
   const files = (name: string) =>
@@ -348,8 +320,8 @@ const program = Effect.gen(function* () {
   const server = yield* Effect.acquireRelease(
     attempt("vite", () =>
       createServer({
-        configFile: path.join(filmRoot, "vite.config.ts"),
-        root: filmRoot,
+        configFile: path.join(dollyRoot, "vite.config.ts"),
+        root: dollyRoot,
         logLevel: "warn",
         server: {
           host: "127.0.0.1",
@@ -381,6 +353,7 @@ const program = Effect.gen(function* () {
     }
   })
   const size = [
+    ["project", project.id],
     ["film", entry.id],
     ...(options.take === undefined ? [] : [["take", options.take]]),
     ...(options.width === undefined ? [] : [["width", String(options.width)]]),
@@ -425,12 +398,12 @@ const program = Effect.gen(function* () {
   const encoder = yield* spawner.spawn(
     ChildProcess.make(
       "ffmpeg",
-      landing === undefined
+      loop === undefined
         ? filmArguments(
             options,
             ready.fps,
             dimensions,
-            scorePath,
+            ready.scored ? scorePath : undefined,
             outputs.videos[0] ?? "",
           )
         : loopArguments(rate, dimensions, outputs.videos),
@@ -438,24 +411,37 @@ const program = Effect.gen(function* () {
     ),
   )
   const started = performance.now()
-  for (let index = options.from; index < to; index += options.step) {
-    const milliseconds = yield* attempt(`frame ${index}`, () =>
-      page.evaluate(
-        (frame) =>
-          window.film?.frame(frame) ?? Promise.reject(new Error("no film")),
-        index,
-      ),
-    )
-    const done = (index - options.from) / options.step + 1
-    const total = Math.ceil((to - options.from) / options.step)
-    if (done % ready.fps === 0 || done === total) {
-      const elapsed = (performance.now() - started) / 1000
-      const remaining = (elapsed / done) * (total - done)
-      yield* Console.log(
-        `frame ${index} · ${milliseconds.toFixed(0)} ms in the page · ${(done / elapsed).toFixed(2)} fps · ${remaining.toFixed(0)} s left`,
+  const renderFrames = Effect.gen(function* () {
+    for (let index = options.from; index < to; index += options.step) {
+      const milliseconds = yield* attempt(`frame ${index}`, () =>
+        page.evaluate(
+          (frame) =>
+            window.film?.frame(frame) ?? Promise.reject(new Error("no film")),
+          index,
+        ),
       )
+      const done = (index - options.from) / options.step + 1
+      const total = Math.ceil((to - options.from) / options.step)
+      if (done % ready.fps === 0 || done === total) {
+        const elapsed = (performance.now() - started) / 1000
+        const remaining = (elapsed / done) * (total - done)
+        yield* Console.log(
+          `frame ${index} · ${milliseconds.toFixed(0)} ms in the page · ${(done / elapsed).toFixed(2)} fps · ${remaining.toFixed(0)} s left`,
+        )
+      }
     }
-  }
+  })
+  const encoderFailed = encoder.exitCode.pipe(
+    Effect.flatMap((code) =>
+      Effect.fail(
+        new RenderFailed({
+          step: "ffmpeg",
+          reason: `exit ${code} before the last frame`,
+        }),
+      ),
+    ),
+  )
+  yield* Effect.raceFirst(renderFrames, encoderFailed)
   yield* Queue.end(frames)
   const code = yield* encoder.exitCode
   if (Number(code) !== 0) {
@@ -487,5 +473,7 @@ const program = Effect.gen(function* () {
 })
 
 BunRuntime.runMain(
-  program.pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  exitOnFailure(program.pipe(Effect.scoped)).pipe(
+    Effect.provide(BunServices.layer),
+  ),
 )

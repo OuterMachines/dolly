@@ -100,7 +100,6 @@ export interface Film {
   readonly segments: ReadonlyArray<Cue>
   readonly curve: Curve
   readonly caret: ((time: number, timing: CaretTiming) => number) | undefined
-  readonly scored: boolean
   readonly surface: boolean
   readonly deepen: boolean
   readonly look: ReadonlyArray<readonly [LookKey, number]>

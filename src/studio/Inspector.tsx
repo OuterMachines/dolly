@@ -115,10 +115,7 @@ export const Inspector = () => {
     blur > 0 ? 100 / (engine.film.output.height * blur * camera.aperture) : 100
   const score = engine.score
   return (
-    <div className="panel inspector">
-      <div className="inspector-head">
-        Film camera <span>· frame {engine.frame()}</span>
-      </div>
+    <div className="inspector">
       <div className="section">
         <h3>Lens</h3>
         <Row label="Focal length">
@@ -201,7 +198,7 @@ export const Inspector = () => {
         <h3>Scene</h3>
         <Row label="Window">
           <span className="row-value">
-            Outer desktop app · take {engine.take.name}
+            {engine.project.app} · take {engine.take.name}
           </span>
         </Row>
         <Row label="Frames">
@@ -214,15 +211,17 @@ export const Inspector = () => {
         </Row>
         <Row label="Score">
           <span className="row-value">
-            {engine.film.scored
+            {engine.entry.score !== undefined
               ? `synthesised · ${score === undefined ? TARGET_LUFS : number(score.loudness, 1)} LUFS`
-              : "silent loop"}
+              : engine.entry.loop === undefined
+                ? "silent"
+                : "silent loop"}
           </span>
         </Row>
       </div>
       <div className="inspector-foot">
         <span className="driven">ƒ</span>driven by <code>shotAt(t)</code> in
-        timeline.ts.
+        projects/{engine.project.id}.
         <br />
         No keyframes anywhere in the film.
       </div>

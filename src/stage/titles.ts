@@ -50,4 +50,8 @@ export class Titles {
     }
     this.texture.needsUpdate = true
   }
+
+  dispose() {
+    this.texture.dispose()
+  }
 }

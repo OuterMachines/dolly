@@ -6,6 +6,29 @@ import { useEngine } from "@/studio/context"
 
 const LEFT = 96
 const RIGHT = 22
+const LABEL_FONT = "11px Geist, system-ui, sans-serif"
+
+const sentenceCase = (label: string) =>
+  label.charAt(0).toUpperCase() + label.slice(1).toLowerCase()
+
+const measure = document.createElement("canvas").getContext("2d")
+
+const fitted = (label: string, room: number) => {
+  if (measure === null) {
+    return label
+  }
+  measure.font = LABEL_FONT
+  if (measure.measureText(label).width <= room) {
+    return label
+  }
+  for (let length = label.length - 1; length >= 3; length -= 1) {
+    const shortened = `${label.slice(0, length).trimEnd()}…`
+    if (measure.measureText(shortened).width <= room) {
+      return shortened
+    }
+  }
+  return ""
+}
 
 const useSize = () => {
   const element = useRef<HTMLDivElement>(null)
@@ -81,18 +104,20 @@ export const Timeline = () => {
   )
 
   const rows = {
-    points: 62,
-    cursor: 92,
-    segments: caret === undefined ? 92 : 122,
-    curve: caret === undefined ? 124 : 154,
-    score: height - 62,
+    points: 44,
+    cursor: 72,
+    segments: caret === undefined ? 72 : 100,
+    curve: caret === undefined ? 102 : 130,
+    score: height - 54,
   }
   const labels: ReadonlyArray<readonly [string, number]> = [
-    [caret === undefined ? "EVENTS" : "TICKS", rows.points],
-    ...(caret === undefined ? [] : [["CURSOR", rows.cursor] as const]),
-    [caret === undefined ? "MOMENTS" : "KEYS", rows.segments],
-    [film.curve.label, rows.curve],
-    ...(film.scored ? [["SCORE", rows.score] as const] : []),
+    [caret === undefined ? "Events" : "Ticks", rows.points],
+    ...(caret === undefined ? [] : [["Cursor", rows.cursor] as const]),
+    [caret === undefined ? "Moments" : "Keys", rows.segments],
+    [sentenceCase(film.curve.label), rows.curve],
+    ...(engine.entry.score !== undefined
+      ? [["Score", rows.score] as const]
+      : []),
   ]
   const step = duration > 20 ? 4 : duration > 8 ? 2 : 1
   const seekTo = (event: PointerEvent<SVGSVGElement>) => {
@@ -101,19 +126,7 @@ export const Timeline = () => {
   }
 
   return (
-    <div className="panel timeline" ref={element}>
-      <div className="transport">
-        <span>{timecode(engine.time, film.fps)}</span>
-        <button type="button" onClick={() => engine.step(-1)}>
-          ‹
-        </button>
-        <button type="button" onClick={() => engine.toggle()}>
-          {engine.playing ? "Pause" : "Play"}
-        </button>
-        <button type="button" onClick={() => engine.step(1)}>
-          ›
-        </button>
-      </div>
+    <div className="timeline" ref={element}>
       <svg
         viewBox={`0 0 ${width} ${height}`}
         onPointerDown={(event) => {
@@ -126,38 +139,39 @@ export const Timeline = () => {
           }
         }}
       >
-        <text
-          x={22}
-          y={26}
-          className="track-label"
-          style={{ fill: "var(--ink)" }}
-        >
-          TIMELINE
-        </text>
         {Array.from(
           { length: Math.floor(duration / step) + 1 },
           (_, index) => index * step,
-        ).map((second) => (
-          <text key={second} x={x(second)} y={26} textAnchor="middle">
-            {second}s
-          </text>
-        ))}
-        {film.beats.map((beat) => (
+        )
+          .filter((second) => Math.abs(x(second) - x(engine.time)) > 32)
+          .map((second) => (
+            <text key={second} x={x(second)} y={16} textAnchor="middle">
+              {second}s
+            </text>
+          ))}
+        {film.beats.map((beat, index) => (
           <g key={`${beat.name}-${beat.at}`}>
             <line
               x1={x(beat.at)}
               x2={x(beat.at)}
-              y1={40}
+              y1={26}
               y2={height - 26}
-              stroke="#17171a"
+              stroke="rgb(235 235 235 / 5%)"
             />
             <text x={x(beat.at) + 5} y={height - 12} className="beat-label">
-              {beat.name}
+              {fitted(
+                beat.name,
+                (index + 1 < film.beats.length
+                  ? x(film.beats[index + 1]?.at ?? duration)
+                  : width - 4) -
+                  x(beat.at) -
+                  10,
+              )}
             </text>
           </g>
         ))}
         {labels.map(([label, y]) => (
-          <text key={label} x={22} y={y + 4} className="track-label">
+          <text key={label} x={20} y={y + 4} className="track-label">
             {label}
           </text>
         ))}
@@ -167,7 +181,7 @@ export const Timeline = () => {
             cx={x(point)}
             cy={rows.points}
             r={3}
-            fill="#e7e7ea"
+            fill="#ebebeb"
           />
         ))}
         {film.accents.map((accent) => (
@@ -201,21 +215,25 @@ export const Timeline = () => {
                 width={Math.max(1, x(end) - x(segment.at) - 2)}
                 height={16}
                 rx={3}
-                fill={index % 2 === 0 ? "#18181c" : "#1d1d22"}
+                fill={
+                  index % 2 === 0
+                    ? "rgb(235 235 235 / 4%)"
+                    : "rgb(235 235 235 / 7%)"
+                }
               />
               <text
                 x={x(segment.at) + 6}
                 y={rows.segments + 4}
-                style={{ fill: "var(--muted)" }}
+                className="segment-label"
               >
-                {segment.key}
+                {fitted(segment.key, x(end) - x(segment.at) - 10)}
               </text>
             </g>
           )
         })}
         <polyline
           fill="none"
-          stroke="#cfcfd4"
+          stroke="#cecece"
           strokeWidth={1.2}
           points={curve
             .map(
@@ -233,7 +251,7 @@ export const Timeline = () => {
               x2={x(time)}
               y1={rows.score - extent}
               y2={rows.score + extent}
-              stroke="#8f8b84"
+              stroke="#a4a4a4"
               strokeWidth={Math.max(1, span / peaks.length)}
             />
           )
@@ -241,7 +259,7 @@ export const Timeline = () => {
         <line
           x1={x(engine.time)}
           x2={x(engine.time)}
-          y1={34}
+          y1={22}
           y2={height - 26}
           stroke="var(--accent)"
           strokeWidth={1.5}
@@ -252,10 +270,44 @@ export const Timeline = () => {
           r={4}
           fill="var(--accent)"
         />
-        <text x={x(engine.time)} y={26} textAnchor="middle" className="now">
+        <text x={x(engine.time)} y={16} textAnchor="middle" className="now">
           {engine.time.toFixed(2)}s
         </text>
       </svg>
+    </div>
+  )
+}
+
+export const Transport = () => {
+  const engine = useEngine()
+  return (
+    <div className="transport">
+      <span className="transport-time">
+        {timecode(engine.time, engine.film.fps)}
+      </span>
+      <button
+        type="button"
+        className="round-button"
+        aria-label="Back a frame"
+        onClick={() => engine.step(-1)}
+      >
+        ‹
+      </button>
+      <button
+        type="button"
+        className="play-button"
+        onClick={() => engine.toggle()}
+      >
+        {engine.playing ? "Pause" : "Play"}
+      </button>
+      <button
+        type="button"
+        className="round-button"
+        aria-label="On a frame"
+        onClick={() => engine.step(1)}
+      >
+        ›
+      </button>
     </div>
   )
 }

@@ -76,9 +76,12 @@ const SavedLook = Schema.Struct({
 
 const saved = new Map(
   Object.entries(
-    import.meta.glob("/src/film/looks/*.json", { eager: true }),
+    import.meta.glob("/projects/*/looks/*.json", { eager: true }),
   ).map(([path, module]) => [
-    path.replace(/^.*\/(?<name>[^/]+)\.json$/u, "$<name>"),
+    path.replace(
+      /^\/projects\/(?<project>[^/]+)\/looks\/(?<film>[^/]+)\.json$/u,
+      "$<project>/$<film>",
+    ),
     Schema.decodeUnknownSync(SavedLook)(module).default,
   ]),
 )
@@ -87,10 +90,11 @@ export const lookParam = (key: LookKey) =>
   LOOK_PARAMS.find((candidate) => candidate.key === key) ?? LOOK_PARAMS[0]
 
 export const initialLook = (
+  project: string,
   film: string,
   overrides: ReadonlyArray<readonly [LookKey, number]>,
 ): Look => {
-  const values = saved.get(film) ?? {}
+  const values = saved.get(`${project}/${film}`) ?? {}
   return new Map(
     LOOK_PARAMS.map((entry) => [
       entry.key,
@@ -109,8 +113,8 @@ export const withValue = (look: Look, key: LookKey, value: number): Look =>
 
 const lookDocument = (look: Look) => JSON.stringify(Object.fromEntries(look))
 
-export const saveLook = (film: string, look: Look) =>
-  fetch(`/__film/look?film=${encodeURIComponent(film)}`, {
+export const saveLook = (project: string, film: string, look: Look) =>
+  fetch(`/__film/look?${new URLSearchParams({ project, film }).toString()}`, {
     method: "POST",
     body: lookDocument(look),
   })

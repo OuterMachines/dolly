@@ -117,7 +117,7 @@ export class KeyStore {
   }
 
   private async decode(key: TakeKey) {
-    const response = await fetch(takeImageUrl(this.source.name, key))
+    const response = await fetch(takeImageUrl(this.source, key))
     const blob = await response.blob()
     const window = this.source.take.window
     const width = Math.round(window.width * this.pixelScale)

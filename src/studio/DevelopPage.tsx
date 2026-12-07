@@ -12,7 +12,7 @@ const Plot = ({
   readonly detail: ReactNode
   readonly children: ReactNode
 }) => (
-  <div className="panel">
+  <div className="card">
     <div className="panel-label">
       {title} <span>· {detail}</span>
     </div>
@@ -47,7 +47,7 @@ const CocPlot = () => {
         x2={440}
         y1={y(maxBlur)}
         y2={y(maxBlur)}
-        stroke="#2a2a2e"
+        stroke="rgb(235 235 235 / 13%)"
         strokeDasharray="4 4"
       />
       <line
@@ -61,7 +61,7 @@ const CocPlot = () => {
       <polyline
         points={polyline(curve)}
         fill="none"
-        stroke="#e7e7ea"
+        stroke="#ebebeb"
         strokeWidth={1.5}
       />
       <text x={x(focus) + 6} y={20} style={{ fill: "var(--accent)" }}>
@@ -93,14 +93,20 @@ const Spiral = () => {
   })
   return (
     <svg viewBox="0 0 240 240">
-      <circle cx={120} cy={120} r={102} fill="none" stroke="#1f1f23" />
+      <circle
+        cx={120}
+        cy={120}
+        r={102}
+        fill="none"
+        stroke="rgb(235 235 235 / 7%)"
+      />
       {points.map(([px, py], index) => (
         <circle
           key={index}
           cx={px}
           cy={py}
           r={1.6}
-          fill={index === 0 ? "var(--accent)" : "#cfcfd4"}
+          fill={index === 0 ? "var(--accent)" : "#cecece"}
         />
       ))}
     </svg>
@@ -126,7 +132,7 @@ const Shoulder = () => {
         x2={440}
         y1={20}
         y2={20}
-        stroke="#2a2a2e"
+        stroke="rgb(235 235 235 / 13%)"
         strokeDasharray="4 4"
       />
       <line
@@ -139,10 +145,10 @@ const Shoulder = () => {
       <polyline
         points={polyline(curve)}
         fill="none"
-        stroke="#e7e7ea"
+        stroke="#ebebeb"
         strokeWidth={1.5}
       />
-      <text x={24 + (knee / 4) * 420} y={36} style={{ fill: "var(--accent)" }}>
+      <text x={26 + (knee / 4) * 420} y={214} style={{ fill: "var(--accent)" }}>
         knee {knee.toFixed(2)}
       </text>
       <text x={440} y={236} textAnchor="end">
@@ -171,7 +177,7 @@ const Vignette = () => {
       <polyline
         points={polyline(curve)}
         fill="none"
-        stroke="#e7e7ea"
+        stroke="#ebebeb"
         strokeWidth={1.5}
       />
       <text x={20} y={236}>
@@ -229,7 +235,7 @@ const Grain = () => {
   )
 }
 
-export const DevelopPage = () => (
+export const DevelopView = () => (
   <div className="develop">
     <Plot
       title="Circle of confusion"

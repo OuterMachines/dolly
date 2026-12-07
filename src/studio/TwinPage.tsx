@@ -9,7 +9,7 @@ import {
 import type { Cue } from "@/film/shot"
 import { useEngine } from "@/studio/context"
 
-const MARK_COLOURS = ["#69b1ff", "#e9d9b0", "#7fc49a", "#e5675c", "#b28cf0"]
+const MARK_COLOURS = ["#78c8f5", "#e9d9b0", "#7fc49a", "#e5675c", "#b28cf0"]
 
 interface Plate {
   readonly key: TakeKey
@@ -56,7 +56,7 @@ const clipPlates = (take: LoadedTake) => {
   }).filter((plate) => plate !== undefined)
 }
 
-export const TwinPage = () => {
+export const TwinView = () => {
   const engine = useEngine()
   const take = engine.take
   const size = take.take.window
@@ -65,17 +65,7 @@ export const TwinPage = () => {
       ? stillPlates(take, engine.film.segments)
       : clipPlates(take)
   return (
-    <div className="layout-full panel">
-      <div className="panel-label">
-        The twin{" "}
-        <span>
-          · the real Outer desktop app ·{" "}
-          {take.clip === undefined
-            ? `${take.take.keys.length} keys at ${take.take.scale}×`
-            : `${take.clip.frames} frames at ${take.clip.fps} fps, ${take.take.scale}×`}{" "}
-          · take {take.name}
-        </span>
-      </div>
+    <div className="twin">
       <div className="twin-grid">
         {plates.map((plate) => (
           <div
@@ -83,7 +73,7 @@ export const TwinPage = () => {
             className="twin-key"
             data-current={engine.shot.screen.to === plate.key.id}
           >
-            <img src={takeImageUrl(take.name, plate.key)} alt={plate.label} />
+            <img src={takeImageUrl(take, plate.key)} alt={plate.label} />
             <svg
               viewBox={`0 0 ${size.width} ${size.height}`}
               style={{ aspectRatio: `${size.width} / ${size.height}` }}
@@ -104,11 +94,25 @@ export const TwinPage = () => {
             </svg>
             <div className="twin-key-caption">
               <b>{plate.label}</b>
-              <span>{plate.detail}</span>
+              <span title={plate.detail}>{plate.detail}</span>
             </div>
           </div>
         ))}
       </div>
     </div>
+  )
+}
+
+export const TwinCaption = () => {
+  const engine = useEngine()
+  const take = engine.take
+  return (
+    <>
+      the real {engine.project.app} app ·{" "}
+      {take.clip === undefined
+        ? `${take.take.keys.length} keys at ${take.take.scale}×`
+        : `${take.clip.frames} frames at ${take.clip.fps} fps, ${take.take.scale}×`}{" "}
+      · take {take.name}
+    </>
   )
 }

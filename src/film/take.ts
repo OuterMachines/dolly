@@ -49,6 +49,7 @@ const Clip = Schema.Struct({
 export type Clip = typeof Clip.Type
 
 export interface LoadedTake {
+  readonly root: string
   readonly name: string
   readonly take: Take
   readonly clip: Clip | undefined
@@ -59,10 +60,10 @@ class TakeUnavailable extends Data.TaggedError("TakeUnavailable")<{
   readonly reason: string
 }> {}
 
-const fetchText = (name: string, file: string) =>
+const fetchText = (root: string, name: string, file: string) =>
   Effect.tryPromise({
     try: () =>
-      fetch(`/takes/${name}/${file}`).then((response) =>
+      fetch(`${root}/${name}/${file}`).then((response) =>
         response.ok
           ? response.text()
           : Promise.reject(new Error(`${file}: ${response.status}`)),
@@ -70,28 +71,29 @@ const fetchText = (name: string, file: string) =>
     catch: (cause) => new TakeUnavailable({ name, reason: String(cause) }),
   })
 
-const fetchClipDocument = (name: string) =>
-  fetchText(name, "clip.json").pipe(
+const fetchClipDocument = (root: string, name: string) =>
+  fetchText(root, name, "clip.json").pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Clip))),
   )
 
-const fetchStills = (name: string) =>
-  fetchText(name, "take.json").pipe(
+const fetchStills = (root: string, name: string) =>
+  fetchText(root, name, "take.json").pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Take))),
     Effect.flatMap((take) =>
-      fetchClipDocument(name).pipe(
-        Effect.map((clip): LoadedTake => ({ name, take, clip })),
+      fetchClipDocument(root, name).pipe(
+        Effect.map((clip): LoadedTake => ({ root, name, take, clip })),
         Effect.orElseSucceed(
-          (): LoadedTake => ({ name, take, clip: undefined }),
+          (): LoadedTake => ({ root, name, take, clip: undefined }),
         ),
       ),
     ),
   )
 
-const fetchClip = (name: string) =>
-  fetchClipDocument(name).pipe(
+const fetchClip = (root: string, name: string) =>
+  fetchClipDocument(root, name).pipe(
     Effect.map(
       (clip): LoadedTake => ({
+        root,
         name,
         take: {
           window: clip.window,
@@ -104,8 +106,8 @@ const fetchClip = (name: string) =>
     ),
   )
 
-export const loadTake = (name: string) =>
-  Effect.firstSuccessOf([fetchStills(name), fetchClip(name)])
+export const loadTake = (root: string, name: string) =>
+  Effect.firstSuccessOf([fetchStills(root, name), fetchClip(root, name)])
 
 const CLIP_FRAME = "frame:"
 
@@ -122,8 +124,8 @@ export const clipFrameKey = (id: string): TakeKey | undefined => {
     : undefined
 }
 
-export const takeImageUrl = (name: string, key: TakeKey) =>
-  `/takes/${name}/${key.image}`
+export const takeImageUrl = (take: LoadedTake, key: TakeKey) =>
+  `${take.root}/${take.name}/${key.image}`
 
 export const findKey = (take: Take, id: string) =>
   take.keys.find((key) => key.id === id)

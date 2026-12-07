@@ -1,18 +1,22 @@
 import {
   PerspectiveCamera,
   SRGBColorSpace,
+  Vector2,
   Vector3,
   WebGLRenderer,
 } from "three"
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js"
 import { frameOfTime } from "@/film/clock"
-import type { FilmEntry } from "@/film/films"
+import type { FilmEntry, Project } from "@/film/project"
 import { initialLook, read, saveLook, type Look } from "@/film/look"
-import { renderScore, type Score } from "@/film/score"
+import { forgetMaterial, saveMaterial } from "@/film/material"
+import type { Score } from "@/film/score"
 import type { LoadedTake } from "@/film/take"
 import type { Film, Shot } from "@/film/shot"
 import { Gizmos } from "@/stage/gizmos"
-import { keyLightPosition, Stage } from "@/stage/stage"
+import type { Material, MaterialProblem } from "@/stage/material"
+import { FilmLane, keyLightPosition, Stage } from "@/stage/stage"
+import { WINDOW_MATERIAL } from "@/stage/window-material"
 
 export type ViewMode = "scene" | "lens" | "output"
 
@@ -20,6 +24,93 @@ export interface Projected {
   readonly x: number
   readonly y: number
   readonly visible: boolean
+}
+
+interface Orbit {
+  readonly camera: PerspectiveCamera
+  readonly target: Vector3
+}
+
+export class View {
+  readonly canvas = document.createElement("canvas")
+  readonly lane = new FilmLane()
+  readonly controls: OrbitControls | undefined
+  dirty = true
+  private readonly context: CanvasRenderingContext2D | null
+
+  constructor(
+    readonly host: HTMLElement,
+    readonly mode: ViewMode,
+    readonly slot: string,
+    readonly camera: PerspectiveCamera,
+    target: Vector3,
+    changed: () => void,
+  ) {
+    this.context = this.canvas.getContext("2d")
+    host.appendChild(this.canvas)
+    if (mode === "scene") {
+      const controls = new OrbitControls(camera, this.canvas)
+      controls.target.copy(target)
+      controls.enableDamping = true
+      controls.addEventListener("change", () => {
+        this.dirty = true
+        changed()
+      })
+      controls.update()
+      this.controls = controls
+    }
+  }
+
+  toScreen(point: Vector3): Projected {
+    const projected = point.clone().project(this.camera)
+    return {
+      x: (projected.x * 0.5 + 0.5) * this.host.clientWidth,
+      y: (0.5 - projected.y * 0.5) * this.host.clientHeight,
+      visible: projected.z < 1,
+    }
+  }
+
+  show(
+    source: HTMLCanvasElement,
+    width: number,
+    height: number,
+    place: {
+      readonly left: number
+      readonly top: number
+      readonly width: number
+      readonly height: number
+    },
+  ) {
+    if (this.canvas.width !== width || this.canvas.height !== height) {
+      this.canvas.width = width
+      this.canvas.height = height
+    }
+    const style = this.canvas.style
+    style.left = `${place.left}px`
+    style.top = `${place.top}px`
+    style.width = `${place.width}px`
+    style.height = `${place.height}px`
+    if (this.context !== null) {
+      this.context.globalCompositeOperation = "copy"
+      this.context.drawImage(
+        source,
+        0,
+        source.height - height,
+        width,
+        height,
+        0,
+        0,
+        width,
+        height,
+      )
+    }
+  }
+
+  dispose() {
+    this.controls?.dispose()
+    this.lane.dispose()
+    this.canvas.remove()
+  }
 }
 
 export class Engine {
@@ -32,28 +123,32 @@ export class Engine {
   })
   readonly stage: Stage
   readonly gizmos = new Gizmos()
-  readonly viewCamera = new PerspectiveCamera(30, 1, 5, 400000)
-  readonly controls: OrbitControls
   time = 0
   playing = false
   look: Look
+  material: Material
+  materialProblem: MaterialProblem | undefined
+  materialSaved: boolean
   shot: Shot
   score: Score | undefined
   keysReady = false
   revision = 0
   private readonly listeners = new Set<() => void>()
-  private host: HTMLElement | undefined
-  private mode: ViewMode = "scene"
-  private dirty = true
+  private readonly views = new Set<View>()
+  private readonly orbits = new Map<string, Orbit>()
+  private stale = true
   private last = 0
   private audio: AudioContext | undefined
   private source: AudioBufferSourceNode | undefined
   private saveTimer = 0
+  private materialTimer = 0
   private frameHandle = 0
 
   constructor(
+    readonly project: Project,
     readonly take: LoadedTake,
     readonly entry: FilmEntry,
+    saved: Material | undefined,
   ) {
     this.renderer.outputColorSpace = SRGBColorSpace
     this.stage = new Stage(
@@ -62,27 +157,21 @@ export class Engine {
       Math.min(take.take.scale, 2),
       entry,
     )
-    this.look = initialLook(entry.id, this.stage.film.look)
-    const look = this.look
-    this.shot = this.stage.shotAt(0, look)
-    const height = take.take.window.height
-    this.viewCamera.up.set(0, 0, 1)
-    this.viewCamera.position.set(-height * 1.45, -height * 2.75, height * 2.25)
-    this.controls = new OrbitControls(this.viewCamera, this.canvas)
-    this.controls.target.set(-height * 0.05, -height * 0.3, height * 0.56)
-    this.controls.enableDamping = true
-    this.controls.addEventListener("change", () => {
-      this.dirty = true
-    })
-    this.controls.update()
+    this.look = initialLook(project.id, entry.id, this.stage.film.look)
+    this.material = saved ?? WINDOW_MATERIAL
+    this.materialSaved = saved !== undefined
+    this.materialProblem =
+      saved === undefined ? undefined : this.stage.useMaterial(saved)
+    this.shot = this.stage.shotAt(0, this.look)
+    this.renderer.setPixelRatio(1)
     void this.stage.keys
       .ensure(take.take.keys.map((key) => key.id))
       .then(() => {
         this.keysReady = true
         this.touch()
       })
-    if (this.stage.film.scored) {
-      void renderScore().then((score) => {
+    if (entry.score !== undefined) {
+      void entry.score.render().then((score) => {
         this.score = score
         this.touch()
       })
@@ -107,19 +196,44 @@ export class Engine {
 
   snapshot = () => this.revision
 
-  attach(host: HTMLElement, mode: ViewMode) {
-    this.host = host
-    this.mode = mode
-    host.appendChild(this.canvas)
-    this.controls.enabled = mode === "scene"
-    this.dirty = true
+  attach(host: HTMLElement, mode: ViewMode, slot: string) {
+    const orbit = this.orbitOf(slot)
+    const view = new View(host, mode, slot, orbit.camera, orbit.target, () =>
+      this.notify(),
+    )
+    this.views.add(view)
+    return view
   }
 
-  detach(host: HTMLElement) {
-    if (this.host === host) {
-      this.host = undefined
-      this.canvas.remove()
+  detach(view: View) {
+    const controls = view.controls
+    if (controls !== undefined) {
+      this.orbits.set(view.slot, {
+        camera: view.camera,
+        target: controls.target.clone(),
+      })
     }
+    this.views.delete(view)
+    view.dispose()
+  }
+
+  copyOrbit(from: string, to: string) {
+    const live = [...this.views].find((view) => view.slot === from)
+    const orbit =
+      live?.controls === undefined
+        ? this.orbits.get(from)
+        : { camera: live.camera, target: live.controls.target }
+    if (orbit !== undefined) {
+      this.orbits.set(to, {
+        camera: orbit.camera.clone(),
+        target: orbit.target.clone(),
+      })
+    }
+  }
+
+  redraw(view: View) {
+    view.dirty = true
+    this.notify()
   }
 
   seek(time: number) {
@@ -159,37 +273,85 @@ export class Engine {
     this.look = look
     window.clearTimeout(this.saveTimer)
     this.saveTimer = window.setTimeout(() => {
-      void saveLook(this.film.id, look)
+      void saveLook(this.project.id, this.entry.id, look)
     }, 400)
     this.touch()
   }
 
-  project(point: Vector3): Projected {
-    const host = this.host
-    if (host === undefined) {
-      return { x: 0, y: 0, visible: false }
+  setMaterial(material: Material) {
+    this.material = material
+    this.materialProblem = this.stage.useMaterial(material)
+    window.clearTimeout(this.materialTimer)
+    if (this.materialProblem === undefined) {
+      this.materialSaved = true
+      this.materialTimer = window.setTimeout(() => {
+        void saveMaterial(this.project.id, this.entry.id, material)
+      }, 400)
     }
-    const projected = point.clone().project(this.viewCamera)
-    return {
-      x: (projected.x * 0.5 + 0.5) * host.clientWidth,
-      y: (0.5 - projected.y * 0.5) * host.clientHeight,
-      visible: projected.z < 1,
-    }
+    this.touch()
+  }
+
+  resetMaterial() {
+    window.clearTimeout(this.materialTimer)
+    this.material = WINDOW_MATERIAL
+    this.materialProblem = this.stage.useMaterial(WINDOW_MATERIAL)
+    this.materialSaved = false
+    void forgetMaterial(this.project.id, this.entry.id)
+    this.touch()
   }
 
   dispose() {
     cancelAnimationFrame(this.frameHandle)
     this.stopAudio()
-    this.controls.dispose()
+    for (const view of this.views) {
+      view.dispose()
+    }
+    this.views.clear()
+    this.stage.lane.dispose()
     this.renderer.dispose()
   }
 
-  private touch() {
-    this.dirty = true
+  private orbitOf(slot: string): Orbit {
+    const kept = this.orbits.get(slot)
+    if (kept !== undefined) {
+      return kept
+    }
+    const height = this.take.take.window.height
+    const camera = new PerspectiveCamera(30, 1, 5, 400000)
+    camera.up.set(0, 0, 1)
+    camera.position.set(-height * 1.45, -height * 2.75, height * 2.25)
+    return {
+      camera,
+      target: new Vector3(-height * 0.05, -height * 0.3, height * 0.56),
+    }
+  }
+
+  private notify() {
     this.revision += 1
     for (const listener of this.listeners) {
       listener()
     }
+  }
+
+  private touch() {
+    this.shot = this.stage.shotAt(this.time, this.look)
+    this.stale = true
+    for (const view of this.views) {
+      view.dirty = true
+    }
+    this.notify()
+  }
+
+  private fit(width: number, height: number) {
+    const size = this.renderer.getSize(new Vector2())
+    if (width > size.x || height > size.y) {
+      this.renderer.setSize(
+        Math.max(width, size.x),
+        Math.max(height, size.y),
+        false,
+      )
+    }
+    this.renderer.setViewport(0, 0, width, height)
   }
 
   private startAudio() {
@@ -218,42 +380,33 @@ export class Engine {
     if (this.playing) {
       this.time += (now - this.last) / 1000
       this.last = now
-      if (this.time >= this.film.duration && this.film.scored) {
+      if (this.time >= this.film.duration && this.entry.score !== undefined) {
         this.time = this.film.duration - 1e-3
         this.pause()
       }
       this.time %= this.film.duration
       this.touch()
     }
-    if (this.mode === "scene") {
-      this.controls.update()
+    for (const view of this.views) {
+      view.controls?.update()
     }
-    const host = this.host
-    if (host === undefined || !this.dirty) {
+    const due = [...this.views].filter((view) => view.dirty)
+    if (due.length === 0) {
       return
     }
-    this.dirty = false
-    this.shot = this.stage.shotAt(this.time, this.look)
-    if (this.take.clip !== undefined) {
-      const wanted = this.stage.around(this.time)
-      this.stage.keys.retain(wanted)
-      void this.stage.keys.ensure(wanted).then(() => {
-        this.dirty = true
-      })
-    }
-    this.stage.apply(this.shot, this.look)
-    const ratio = Math.min(window.devicePixelRatio, 1.5)
-    const hostWidth = Math.max(1, host.clientWidth)
-    const hostHeight = Math.max(1, host.clientHeight)
-    if (this.mode === "scene") {
-      this.renderer.setPixelRatio(1)
-      this.renderer.setSize(hostWidth * ratio, hostHeight * ratio, false)
-      this.canvas.style.width = `${hostWidth}px`
-      this.canvas.style.height = `${hostHeight}px`
-      this.canvas.style.left = "0px"
-      this.canvas.style.top = "0px"
-      this.viewCamera.aspect = hostWidth / hostHeight
-      this.viewCamera.updateProjectionMatrix()
+    if (this.stale) {
+      this.stale = false
+      if (this.take.clip !== undefined) {
+        const wanted = this.stage.around(this.time)
+        this.stage.keys.retain(wanted)
+        const missing = wanted.filter(
+          (id) => this.stage.keys.get(id) === undefined,
+        )
+        if (missing.length > 0) {
+          void this.stage.keys.ensure(missing).then(() => this.touch())
+        }
+      }
+      this.stage.apply(this.shot, this.look)
       this.gizmos.update(
         this.shot,
         this.stage.film,
@@ -261,42 +414,60 @@ export class Engine {
         keyLightPosition(this.look, this.stage.film.height),
         read(this.look, "surface.lift"),
       )
-      this.stage.renderView(this.look, this.viewCamera, this.gizmos.group, {
-        output: null,
-        width: Math.round(hostWidth * ratio),
-        height: Math.round(hostHeight * ratio),
-        depthOfField: false,
-        flip: false,
-      })
-      return
     }
+    const ratio = Math.min(window.devicePixelRatio, 1.5)
     const aspect = this.film.output.width / this.film.output.height
-    const fitWidth = Math.min(hostWidth, hostHeight * aspect)
-    const fitHeight = fitWidth / aspect
-    this.renderer.setPixelRatio(1)
-    this.renderer.setSize(fitWidth * ratio, fitHeight * ratio, false)
-    this.canvas.style.width = `${fitWidth}px`
-    this.canvas.style.height = `${fitHeight}px`
-    this.canvas.style.left = `${(hostWidth - fitWidth) / 2}px`
-    this.canvas.style.top = `${(hostHeight - fitHeight) / 2}px`
-    const samples =
-      this.mode === "output"
-        ? 48
-        : this.playing
-          ? 64
-          : read(this.look, "lens.samples")
-    this.stage.renderFilm(
-      this.shot,
-      this.look,
-      {
+    for (const view of due) {
+      view.dirty = false
+      const hostWidth = view.host.clientWidth
+      const hostHeight = view.host.clientHeight
+      if (hostWidth < 2 || hostHeight < 2) {
+        continue
+      }
+      const fitWidth =
+        view.mode === "scene"
+          ? hostWidth
+          : Math.min(hostWidth, hostHeight * aspect)
+      const fitHeight = view.mode === "scene" ? hostHeight : fitWidth / aspect
+      const width = Math.max(1, Math.round(fitWidth * ratio))
+      const height = Math.max(1, Math.round(fitHeight * ratio))
+      this.fit(width, height)
+      const target = {
         output: null,
-        width: Math.round(fitWidth * ratio),
-        height: Math.round(fitHeight * ratio),
-        depthOfField: true,
+        width,
+        height,
         flip: false,
-      },
-      this.frame(),
-      samples,
-    )
+      }
+      if (view.mode === "scene") {
+        view.camera.aspect = hostWidth / hostHeight
+        view.camera.updateProjectionMatrix()
+        this.stage.renderView(
+          this.look,
+          view.camera,
+          this.gizmos.group,
+          { ...target, depthOfField: false },
+          view.lane,
+        )
+      } else {
+        this.stage.renderFilm(
+          this.shot,
+          this.look,
+          { ...target, depthOfField: true },
+          this.frame(),
+          view.mode === "output"
+            ? 48
+            : this.playing
+              ? 64
+              : read(this.look, "lens.samples"),
+          view.lane,
+        )
+      }
+      view.show(this.canvas, width, height, {
+        left: (hostWidth - fitWidth) / 2,
+        top: (hostHeight - fitHeight) / 2,
+        width: fitWidth,
+        height: fitHeight,
+      })
+    }
   }
 }
